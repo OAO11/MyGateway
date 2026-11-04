@@ -1,18 +1,41 @@
-# Build and Release Folders
-bin-debug/
-bin-release/
-[Oo]bj/
-[Bb]in/
+# Dependencies and build/test output
+/node_modules/
+/.test-artifacts/
+/coverage/
+/release/
+/dist/
+/out/
+/build/payload-files.nsh
+/build/storage-key-validator.exe
+/build/storage-key-validator.json
 
-# Other files and folders
-.settings/
+# Local application data, imported scripts and credentials
+/data/
+/.dev-data/
+/script/
+.env
+.env.*
+!.env.example
+*.log
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.key
+*.pem
+*.pfx
+*.p12
 
-# Executables
-*.swf
-*.air
-*.ipa
-*.apk
+# Local handoff notes and original UI reference screenshots
+# Runtime assets and the reproducible logo source in design/ remain tracked.
+/task-file/
+/img/
 
-# Project files, i.e. `.project`, `.actionScriptProperties` and `.flexProperties`
-# should NOT be excluded as they contain compiler settings and other important
-# information for Eclipse / Flash Builder.
+# Editor/OS/Python caches
+/.vscode/
+/.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+__pycache__/
+*.py[cod]

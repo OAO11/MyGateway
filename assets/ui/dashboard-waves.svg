@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1200" viewBox="0 0 1440 1200" preserveAspectRatio="none">
+ <defs>
+  <linearGradient id="base" x2="1" y2="1"><stop stop-color="#eef0ff"/><stop offset=".52" stop-color="#eef1ff"/><stop offset="1" stop-color="#e8edff"/></linearGradient>
+  <linearGradient id="fold" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#d0dcff" stop-opacity=".08"/><stop offset=".5" stop-color="#99b6ff" stop-opacity=".28"/><stop offset=".55" stop-color="#f9fbff" stop-opacity=".1"/><stop offset="1" stop-color="#c7d7ff" stop-opacity=".03"/></linearGradient>
+  <linearGradient id="blue" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#b9d4ff" stop-opacity=".65"/><stop offset=".55" stop-color="#8db4ff" stop-opacity=".5"/><stop offset="1" stop-color="#e3ecff" stop-opacity=".08"/></linearGradient>
+  <linearGradient id="ribbon" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#f7faff" stop-opacity=".15"/><stop offset=".6" stop-color="#d4e2ff" stop-opacity=".42"/><stop offset="1" stop-color="#b4ccff" stop-opacity=".24"/></linearGradient>
+ </defs>
+ <path fill="url(#base)" d="M0 0h1440v1200H0z"/>
+ <path fill="url(#fold)" d="M1180 0h260v560c-66-173-257-350-405-324s-138-69-64-124S1095 42 1180 0Z"/>
+ <path fill="url(#ribbon)" d="M1390 0c-192 40-247 92-300 164-46 64-28 120 85 135 134 17 200 71 265 154V0Z"/>
+ <path fill="#fff" opacity=".18" d="M1195 0c-159 126-192 144-164 198 14 25 68 39 151 49-154-7-190-39-170-81 24-48 108-115 163-166Z"/>
+ <path fill="url(#blue)" d="M0 1010c120-24 209-13 305 32 119 55 187 136 292 158H0Z"/>
+ <path fill="#fafdff" opacity=".42" d="M0 1008c232-39 364 84 546 192h91c-203-61-347-247-637-198Z"/>
+ <path fill="#a4c6ff" opacity=".2" d="M0 1080c174-28 266 19 405 120H0Z"/>
+</svg>

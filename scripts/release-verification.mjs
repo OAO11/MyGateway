@@ -1,0 +1,4 @@
+import fs from'node:fs';import path from'node:path';import assert from'node:assert/strict';import{verifyPortable,portableName}from'./release-artifacts.mjs';import{verifyPackagedSources}from'./release-checks.mjs';
+const {version}=JSON.parse(fs.readFileSync('package.json','utf8')),lock=JSON.parse(fs.readFileSync('package-lock.json','utf8'));assert.equal(version,lock.version);assert.equal(version,lock.packages[''].version);
+const published=JSON.parse(fs.readFileSync(`.test-artifacts/publish-v${version}.json`,'utf8')),checks=verifyPackagedSources({buildRoot:process.env.MY_GATEWAY_BUILD_ROOT||published.buildRoot,version}),artifact=verifyPortable(path.join('release',portableName(version)));
+assert.equal(artifact.sha256,published.artifact.sha256);const result={passed:true,version,...checks,artifacts:[artifact]};fs.writeFileSync(`.test-artifacts/release-v${version}.json`,JSON.stringify(result,null,2));console.log(JSON.stringify(result,null,2));

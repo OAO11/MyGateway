@@ -1,0 +1,115 @@
+{
+  "purpose": "Official product identification only; all marks belong to their respective owners. Original source bytes are preserved.",
+  "icons": [
+    {
+      "client": "claude",
+      "file": "claude.svg",
+      "sourceUrl": "https://claude.com/icon.svg",
+      "officialPage": "https://claude.com/",
+      "retrievedOn": "2026-11-03",
+      "sha256": "b150888bc7257af83e3b85d3c2be4294f88986026f8168f6c12fc1fde6697350",
+      "bytes": 2558,
+      "unmodified": true,
+      "note": "Claude 官网原始 SVG"
+    },
+    {
+      "client": "codex",
+      "file": "codex.png",
+      "sourceUrl": "https://avatars.githubusercontent.com/u/14957082?s=200&v=4",
+      "officialPage": "https://github.com/openai",
+      "retrievedOn": "2026-11-03",
+      "sha256": "a4c36896a019505b19414a21f1c2faa1cbfad20af7df81ad09769040d395a9a5",
+      "bytes": 4174,
+      "unmodified": true,
+      "note": "OpenAI 官方组织发布的 Blossom 标识，用于识别 Codex npm CLI"
+    },
+    {
+      "client": "opencode",
+      "file": "opencode.png",
+      "sourceUrl": "https://opencode.ai/favicon-96x96-v3.png",
+      "officialPage": "https://opencode.ai/",
+      "retrievedOn": "2026-11-03",
+      "sha256": "aa34092540de60c889610edfa3c25316e215f12d88af29cfba530d09aee7265c",
+      "bytes": 536,
+      "unmodified": true,
+      "note": "OpenCode 官网原始图标"
+    },
+    {
+      "client": "gemini",
+      "file": "gemini.png",
+      "sourceUrl": "https://geminicli.com/icon.png",
+      "officialPage": "https://geminicli.com/",
+      "retrievedOn": "2026-11-03",
+      "sha256": "351e9f5b1bf863d738cd7be4ed040a625a1419450ae7fc490143e4042b7c2438",
+      "bytes": 46696,
+      "unmodified": true,
+      "note": "Gemini CLI 官网原始终端图标"
+    },
+    {
+      "client": "grok",
+      "file": "grok.jpg",
+      "sourceUrl": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/4a/02/51/4a025196-10ca-fe17-1591-c775eae939f8/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-0-85-220.png/512x512bb.jpg",
+      "officialPage": "https://apps.apple.com/us/app/grok/id6670324846",
+      "retrievedOn": "2026-11-03",
+      "sha256": "d8d96d263b04bf7a2d027b63081e13a96a84af92cbd9d1638dc81233b618e499",
+      "bytes": 28197,
+      "unmodified": true,
+      "note": "Grok 官方 App Store 发布的产品原图，Lookup API 发布者为 X Corp.；官网品牌资源连接超时，采用官方商店原始图像，不改绘"
+    },
+    {
+      "client": "openclaw",
+      "file": "openclaw.svg",
+      "sourceUrl": "https://openclaw.ai/favicon.svg",
+      "officialPage": "https://openclaw.ai/",
+      "retrievedOn": "2026-11-03",
+      "sha256": "87d87ee7bb4e6fb868bf5ac1a873fb3669dc5c14cdf71ec8ded97f1869a12ce3",
+      "bytes": 1381,
+      "unmodified": true,
+      "note": "OpenClaw 官网原始 SVG"
+    },
+    {
+      "client": "pi",
+      "file": "pi.svg",
+      "sourceUrl": "https://pi.dev/logo-auto.svg",
+      "officialPage": "https://pi.dev/",
+      "retrievedOn": "2026-11-03",
+      "sha256": "abd66e7868b2d24f0f0895f9237ee8a6dcb22337583b0dc54aeb595acecb4d6b",
+      "bytes": 334,
+      "unmodified": true,
+      "note": "Pi 官网原始彩色 SVG"
+    },
+    {
+      "client": "minimax",
+      "file": "minimax.ico",
+      "sourceUrl": "https://www.minimax.io/favicon.ico",
+      "officialPage": "https://www.minimax.io/",
+      "retrievedOn": "2026-11-03",
+      "sha256": "43ce4c9b9e627b391a116cd5da09e4c062d9c4e3d585509c65a4a3d16f386256",
+      "bytes": 4286,
+      "unmodified": true,
+      "note": "MiniMax 官网原始品牌图标，用于识别其 Code npm CLI；未采用其他 Agent 产品的图标"
+    },
+    {
+      "client": "kimi",
+      "file": "kimi.png",
+      "sourceUrl": "https://raw.githubusercontent.com/MoonshotAI/kimi-code/fc3b521b8b68468268bb4cfe7f45008ce08b2b99/apps/vscode/resources/kimi-icon-storefront.png",
+      "officialPage": "https://github.com/MoonshotAI/kimi-code",
+      "retrievedOn": "2026-11-03",
+      "sha256": "dbd00e2ad61ea8832ef0b024662a4a8a5d1b66f0599d5d42e1c9688b9d4cfdf6",
+      "bytes": 11486,
+      "unmodified": true,
+      "note": "Kimi Code 官方仓库原始应用商店图标"
+    },
+    {
+      "client": "deepseek",
+      "file": "deepseek.svg",
+      "sourceUrl": "https://www.deepseek.com/harness/favicon.svg",
+      "officialPage": "https://www.deepseek.com/harness/",
+      "retrievedOn": "2026-11-03",
+      "sha256": "d19b62d73c8db53d5a241dfb4adbc7cad259557e5da8da6587a86d7dd4b06382",
+      "bytes": 3864,
+      "unmodified": true,
+      "note": "DeepSeek Harness 官网原始 SVG"
+    }
+  ]
+}
