@@ -1,6 +1,6 @@
 {
   "name": "my-gateway",
-  "version": "0.3.7",
+  "version": "0.3.8",
   "private": true,
   "description": "Windows 本地供应商管理与编程客户端网关",
   "type": "module",
@@ -12,7 +12,7 @@
     "check": "node scripts/check.mjs",
     "dist": "node scripts/build-release.mjs",
     "verify:release": "node scripts/release-verification.mjs",
-    "dist:setup": "node scripts/build-release.mjs --setup"
+    "dist:setup": "node scripts/build-release.mjs"
   },
   "dependencies": {
     "@iarna/toml": "^2.2.5",
@@ -36,15 +36,10 @@
     ],
     "win": {
       "target": [
-        "portable"
+        "nsis"
       ],
       "icon": "assets/icon.ico",
       "signExecutable": false
-    },
-    "portable": {
-      "artifactName": "My-Gateway-${version}-win-x64.exe",
-      "useZip": true,
-      "unpackDirName": true
     },
     "afterPack": "scripts/installer-manifest.cjs",
     "nsis": {

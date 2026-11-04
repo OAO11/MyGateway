@@ -15,7 +15,7 @@ npm start
 
 首次安装依赖需要联网下载 Electron。启动后添加供应商地址、API Key 和模型，再在“客户端”页面选择供应商并保存同步。
 
-## 构建 EXE
+## 构建安装包
 
 ```powershell
 npm run check
@@ -23,6 +23,6 @@ npm run dist
 npm run verify:release
 ```
 
-便携版输出到 `release/My-Gateway-版本-win-x64.exe`，可以直接运行。若需要安装版，执行 `npm run dist:setup`。
+安装包输出到 `release/My-Gateway-Setup-版本-win-x64.exe`。运行后通过安装向导选择安装目录；`npm run dist:setup` 也可执行相同构建。GitHub Releases 同样发布 Setup 安装包。
 
-运行 EXE 时，配置和数据保存在程序旁的 `data` 文件夹，自定义脚本保存在 `script` 文件夹。关闭窗口会隐藏到托盘，从托盘菜单退出才会停止程序。
+安装后的配置和数据保存在安装目录的 `data` 文件夹，自定义脚本保存在 `script` 文件夹。升级和卸载保留这些数据。关闭窗口会隐藏到托盘，从托盘菜单退出才会停止程序。

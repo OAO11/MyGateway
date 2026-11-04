@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing version tag, for example v0.3.7'
+        description: 'Existing version tag, for example v0.3.8'
         required: true
         type: string
 
@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  portable:
+  installer:
     runs-on: windows-2022
     timeout-minutes: 45
     permissions:
@@ -40,7 +40,7 @@ jobs:
         run: node scripts/validate-release-tag.mjs
       - run: npm ci
       - run: npm run check
-      - name: Build portable EXE
+      - name: Build Windows Setup installer
         run: npm run dist
       - name: Verify packaged sources and checksums
         run: npm run verify:release
@@ -49,7 +49,7 @@ jobs:
         with:
           name: MyGateway-${{ env.RELEASE_TAG }}-windows-x64
           path: |
-            release/My-Gateway-*-win-x64.exe
+            release/My-Gateway-Setup-*-win-x64.exe
             release/SHA256SUMS.txt
           if-no-files-found: error
           compression-level: 0
@@ -61,7 +61,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $exe = "release/My-Gateway-$version-win-x64.exe"
-          if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Missing release executable" }
+          $exe = "release/My-Gateway-Setup-$version-win-x64.exe"
+          if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Missing Setup installer" }
           gh release create $env:RELEASE_TAG $exe release/SHA256SUMS.txt --verify-tag --title "My Gateway $env:RELEASE_TAG" --generate-notes
           if ($LASTEXITCODE -ne 0) { throw "GitHub Release creation failed; existing releases are never overwritten" }
