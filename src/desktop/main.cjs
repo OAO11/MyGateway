@@ -245,7 +245,6 @@ async function boot(){
   setAutostart:value=>{if(devTest)throw new Error('测试模式不更改登录启动');if(!app.isPackaged)throw new Error('开机启动请在打包版中设置');
    app.setLoginItemSettings({openAtLogin:!!value,path:process.env.PORTABLE_EXECUTABLE_FILE||process.execPath,args:['--hidden']});store.update(s=>{s.launchAtLogin=!!value;});emit();},
   openData:()=>shell.openPath(storageLayout.dataDir),
-  openDocs:()=>shell.openPath(path.join(root,'docs/USER_GUIDE.md')),
   refreshClients:async()=>{const prior=clients;clients=await scanClients();emit();await clientUpdates.check(clients);const updates=clientUpdates.snapshot();return{detected:true,newClients:APP_IDS.filter(id=>clients[id]?.installed&&!prior[id]?.installed),checked:APP_IDS.filter(id=>clients[id]?.installed).length,failed:Object.values(updates).filter(s=>s.status==='check-error').length};},
   showClientErrorDetails:async client=>{
    if(!APP_IDS.includes(client))throw new Error('未知客户端');const status=clientUpdates.snapshot()[client],error=clientApplications.snapshot()[client]?.error||status?.error||clients[client]?.error||clientUpdates.batchSnapshot()?.results?.find(item=>item.client===client&&!item.updated)?.error;

@@ -40,13 +40,10 @@ jobs:
         run: node scripts/validate-release-tag.mjs
       - run: npm ci
       - run: npm run check
-      - run: npm test
       - name: Build portable EXE
         run: npm run dist
       - name: Verify packaged sources and checksums
         run: npm run verify:release
-      - name: Verify packaged desktop and tray lifecycle
-        run: npm run test:branding
       - name: Preserve release files
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:

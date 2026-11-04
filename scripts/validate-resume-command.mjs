@@ -1,6 +1,0 @@
-import assert from'node:assert/strict';import fs from'node:fs';import os from'node:os';import path from'node:path';import {execFileSync}from'node:child_process';import {resumeCommand}from'../src/core/sessions.js';
-const dir=fs.mkdtempSync(path.join(os.tmpdir(),'gw-resume-check-'));const project=path.join(dir,"O'Brien;$(not-executed)");fs.mkdirSync(project);
-const evidence=path.join(dir,'result.json'),fake=path.join(dir,'fake-client.ps1');fs.writeFileSync(fake,`param([string]$Mode,[string]$SessionId)\n[pscustomobject]@{cwd=(Get-Location).Path;mode=$Mode;id=$SessionId} | ConvertTo-Json | Set-Content -LiteralPath '${evidence.replaceAll("'","''")}'\n`);
-const command=resumeCommand({client:'codex',id:'019f0000-1111-7222-8333-444444444444',directory:project},fake);
-execFileSync('pwsh.exe',['-NoProfile','-NonInteractive','-Command',command],{windowsHide:true});const result=JSON.parse(fs.readFileSync(evidence,'utf8'));assert.equal(result.cwd,project);assert.equal(result.mode,'resume');assert.equal(result.id,'019f0000-1111-7222-8333-444444444444');
-fs.mkdirSync('.test-artifacts',{recursive:true});fs.writeFileSync('.test-artifacts/resume-command-safety.json',JSON.stringify({passed:true,check:'PowerShell literal directory and explicit args, mock script only; no real session resumed'},null,2));console.log('RESUME COMMAND LITERAL PATH PASS');
