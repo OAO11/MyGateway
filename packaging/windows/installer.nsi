@@ -5,7 +5,7 @@ Unicode true
 !include "x64.nsh"
 !include "..\..\build\cache\webview2-payload.nsh"
 !ifndef VERSION
- !define VERSION "0.4.3"
+ !define VERSION "0.4.4"
 !endif
 !define PRODUCT "My Gateway"
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MyGatewayGo"
@@ -30,17 +30,56 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "My Gateway contributors"
 !define MUI_FINISHPAGE_RUN_NOTCHECKED
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "..\..\LICENSE"
-!define MUI_DIRECTORYPAGE_TEXT_TOP "程序、运行库、SQLite 数据库和缓存将保存在此目录。请选择有写入权限的目录，例如 D:\Apps\MyGateway。卸载会保留 data。"
+!define MUI_DIRECTORYPAGE_TEXT_TOP "程序、运行库、SQLite 数据库和缓存将保存在此目录。请选择有写入权限的目录，例如 D:\Apps\MyGateway。卸载将永久删除此目录内的全部程序和数据。"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "卸载将永久删除安装目录内的全部文件，包括供应商配置、API Key、数据库、日志、脚本和缓存。此操作无法恢复。"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "SimpChinese"
 !insertmacro MUI_LANGUAGE "English"
 Var VerifyMode
 Var RegisterMode
+Var CleanupFailed
 
+; Both installation and removal require a dedicated, non-system directory.
+!macro CheckInstallDirectory failure
+ ${If} "$INSTDIR" == ""
+  Goto ${failure}
+ ${EndIf}
+ System::Call 'kernel32::GetFullPathNameW(w "$INSTDIR", i ${NSIS_MAX_STRLEN}, w .r0, p 0) i .r1'
+ ${If} $1 = 0
+ ${OrIf} $1 >= ${NSIS_MAX_STRLEN}
+  Goto ${failure}
+ ${EndIf}
+ StrCpy $INSTDIR $0
+ ${GetRoot} "$INSTDIR" $0
+ ${If} "$INSTDIR" == "$0"
+ ${OrIf} "$INSTDIR" == "$0\"
+ ${OrIf} "$INSTDIR" == "$WINDIR"
+ ${OrIf} "$INSTDIR" == "$SYSDIR"
+ ${OrIf} "$INSTDIR" == "$PROGRAMFILES64"
+ ${OrIf} "$INSTDIR" == "$PROGRAMFILES32"
+ ${OrIf} "$INSTDIR" == "$COMMONFILES64"
+ ${OrIf} "$INSTDIR" == "$COMMONFILES32"
+ ${OrIf} "$INSTDIR" == "$PROFILE"
+ ${OrIf} "$INSTDIR" == "$DESKTOP"
+ ${OrIf} "$INSTDIR" == "$DOCUMENTS"
+ ${OrIf} "$INSTDIR" == "$APPDATA"
+ ${OrIf} "$INSTDIR" == "$LOCALAPPDATA"
+ ${OrIf} "$INSTDIR" == "$SMPROGRAMS"
+ ${OrIf} "$INSTDIR" == "$TEMP"
+  Goto ${failure}
+ ${EndIf}
+ System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR") i .r0'
+ ${If} $0 <> -1
+  IntOp $0 $0 & 0x400
+  ${If} $0 != 0
+   Goto ${failure}
+  ${EndIf}
+ ${EndIf}
+!macroend
 Function .onInit
  ${IfNot} ${RunningX64}
   MessageBox MB_ICONSTOP "此安装包需要 64 位 Windows。"
@@ -58,14 +97,33 @@ Function .onInit
 FunctionEnd
 
 Function .onVerifyInstDir
- ; Refuse a drive root and existing unrelated application directories.
- ${GetRoot} "$INSTDIR" $0
- ${If} "$INSTDIR" == "$0\"
-  Abort
+ !insertmacro CheckInstallDirectory unsafe_directory
+ IfFileExists "$INSTDIR\mygateway-go.install" existing_install
+ ; New installs must not mix application files into an existing directory.
+ FindFirst $1 $2 "$INSTDIR\*"
+ ${DoWhile} $2 != ""
+  ${If} $2 != "."
+  ${AndIf} $2 != ".."
+   FindClose $1
+   Goto unsafe_directory
+  ${EndIf}
+  FindNext $1 $2
+ ${Loop}
+ FindClose $1
+ Goto directory_ok
+ existing_install:
+ ReadINIStr $1 "$INSTDIR\mygateway-go.install" "Install" "Directory"
+ ${If} $1 == ""
+  Goto unsafe_directory
  ${EndIf}
- IfFileExists "$INSTDIR\MyGateway.exe" 0 directory_ok
- IfFileExists "$INSTDIR\mygateway-go.install" directory_ok
- MessageBox MB_ICONSTOP "此目录存在其他 My Gateway 程序，请选择新的安装目录。"
+ GetFullPathName $1 "$1"
+ ${If} $1 != "$INSTDIR"
+  Goto unsafe_directory
+ ${EndIf}
+ Goto directory_ok
+ unsafe_directory:
+ MessageBox MB_ICONSTOP "请选择空的独立目录，或此 My Gateway 已有的安装目录。不能安装到系统目录、用户目录或目录链接。" /SD IDOK
+ SetErrorLevel 2
  Abort
  directory_ok:
 FunctionEnd
@@ -115,45 +173,121 @@ Section "My Gateway" Main
  ${EndIf}
 SectionEnd
 
+; Remove directory links themselves, never their external targets. Keep the
+; uninstaller and marker until all other contents have been removed successfully.
+Function un.RemoveContents
+ Exch $0
+ Push $1
+ Push $2
+ Push $3
+ System::Call 'kernel32::GetFileAttributesW(w r0) i .r3'
+ ${If} $3 = -1
+  StrCpy $CleanupFailed "1"
+  Goto remove_done
+ ${EndIf}
+ IntOp $3 $3 & 0x400
+ ${If} $3 == 0
+  FindFirst $1 $2 "$0\*"
+  ${DoWhile} $2 != ""
+   ${If} $2 == "."
+   ${OrIf} $2 == ".."
+    Goto remove_next
+   ${EndIf}
+   ${If} $0 == "$INSTDIR"
+    ${If} $2 == "mygateway-go.install"
+    ${OrIf} $2 == "Uninstall.exe"
+     Goto remove_next
+    ${EndIf}
+   ${EndIf}
+   System::Call 'kernel32::GetFileAttributesW(w "$0\$2") i .r3'
+   IntOp $3 $3 & 0x10
+   ${If} $3 != 0
+    Push "$0\$2"
+    Call un.RemoveContents
+   ${Else}
+    ClearErrors
+    Delete "$0\$2"
+    ${If} ${Errors}
+     StrCpy $CleanupFailed "1"
+    ${EndIf}
+   ${EndIf}
+   remove_next:
+   FindNext $1 $2
+  ${Loop}
+  FindClose $1
+ ${EndIf}
+ ${If} $0 != "$INSTDIR"
+  ClearErrors
+  RMDir "$0"
+  ${If} ${Errors}
+   StrCpy $CleanupFailed "1"
+  ${EndIf}
+ ${EndIf}
+ remove_done:
+ Pop $3
+ Pop $2
+ Pop $1
+ Pop $0
+FunctionEnd
+
 Section "Uninstall"
  SetShellVarContext current
  SetRegView 64
+ !insertmacro CheckInstallDirectory invalid_install
  ReadINIStr $0 "$INSTDIR\mygateway-go.install" "Install" "Directory"
+ ${If} $0 == ""
+  Goto invalid_install
+ ${EndIf}
+ GetFullPathName $0 "$0"
  ${If} $0 != "$INSTDIR"
-  MessageBox MB_ICONSTOP "安装目录校验失败，未删除任何文件。"
-  Abort
+  Goto invalid_install
  ${EndIf}
  ReadINIStr $RegisterMode "$INSTDIR\mygateway-go.install" "Install" "Registered"
- ; Named payload only. Never recursively delete an installation or data tree.
+ SetOutPath "$TEMP"
  ClearErrors
  Delete "$INSTDIR\MyGateway.exe"
  ${If} ${Errors}
-  MessageBox MB_ICONSTOP "请先从托盘退出 My Gateway，再运行卸载。"
+  MessageBox MB_ICONSTOP "请先从托盘退出 My Gateway，再运行卸载。" /SD IDOK
+  SetErrorLevel 2
   Abort
  ${EndIf}
- Delete "$INSTDIR\runtime\node.exe"
- Delete "$INSTDIR\runtime\LICENSE.node.txt"
- Delete "$INSTDIR\runtime\webview2-manifest.json"
- !insertmacro UninstallWebView2
- RMDir "$INSTDIR\runtime"
- Delete "$INSTDIR\LICENSE"
- Delete "$INSTDIR\README.md"
- Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt"
+ StrCpy $CleanupFailed "0"
+ Push "$INSTDIR"
+ Call un.RemoveContents
+ ${If} $CleanupFailed != "0"
+  MessageBox MB_ICONSTOP "部分文件正在使用或无法删除。请关闭相关程序后重新运行卸载。" /SD IDOK
+  SetErrorLevel 2
+  Abort
+ ${EndIf}
  ${If} $RegisterMode == "1"
   ReadRegStr $0 HKCU "${REGKEY}" "InstallLocation"
   ${If} $0 == "$INSTDIR"
    Delete "$SMPROGRAMS\${PRODUCT}.lnk"
    Delete "$DESKTOP\${PRODUCT}.lnk"
+   Delete "$SMPROGRAMS\My Gateway (Go).lnk"
+   Delete "$DESKTOP\My Gateway (Go).lnk"
    DeleteRegKey HKCU "${REGKEY}"
-   ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "MyGatewayGo"
-   ${If} $0 == '$\"$INSTDIR\MyGateway.exe$\" --hidden'
-    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "MyGatewayGo"
-   ${ElseIf} $0 == '$INSTDIR\MyGateway.exe --hidden'
-    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "MyGatewayGo"
-   ${EndIf}
+  ${EndIf}
+  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "MyGatewayGo"
+  ${If} $0 == '$\"$INSTDIR\MyGateway.exe$\" --hidden'
+   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "MyGatewayGo"
+  ${ElseIf} $0 == '$INSTDIR\MyGateway.exe --hidden'
+   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "MyGatewayGo"
   ${EndIf}
  ${EndIf}
+ ClearErrors
  Delete "$INSTDIR\mygateway-go.install"
  Delete "$INSTDIR\Uninstall.exe"
  RMDir "$INSTDIR"
+ ${If} ${Errors}
+  MessageBox MB_ICONSTOP "安装目录未能完全删除，请关闭占用文件的程序后重试。" /SD IDOK
+  SetErrorLevel 2
+  Abort
+ ${EndIf}
+ Goto uninstall_done
+ invalid_install:
+ MessageBox MB_ICONSTOP "安装目录校验失败，未删除任何文件。" /SD IDOK
+ SetErrorLevel 2
+ Abort
+ uninstall_done:
 SectionEnd

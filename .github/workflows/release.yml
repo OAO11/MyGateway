@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing version tag, for example v0.4.3'
+        description: 'Existing version tag, for example v0.4.4'
         required: true
         type: string
 
@@ -74,7 +74,7 @@ jobs:
             $path = Join-Path build/bin/runtime/webview2 $file.Path
             if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $file.SHA256) { throw "WebView2 payload differs: $($file.Path)" }
           }
-      - name: Verify installed shortcuts and upgrade
+      - name: Verify installation, upgrade and complete uninstall
         timeout-minutes: 10
         run: |
           $version = (Get-Content frontend/package.json -Raw | ConvertFrom-Json).version
@@ -100,7 +100,7 @@ jobs:
           }
           Install-And-Check
           $dataSentinel = Join-Path $install 'data\installer-verification.txt'
-          'Preserve application data during upgrade and uninstall.' | Set-Content -LiteralPath $dataSentinel -Encoding utf8
+          'Preserve application data during upgrade; delete it during uninstall.' | Set-Content -LiteralPath $dataSentinel -Encoding utf8
           $dataHash = (Get-FileHash -LiteralPath $dataSentinel -Algorithm SHA256).Hash
           foreach ($folder in $folders) {
             Move-Item -LiteralPath (Join-Path $folder 'My Gateway.lnk') -Destination (Join-Path $folder 'My Gateway (Go).lnk')
@@ -108,17 +108,44 @@ jobs:
           Set-ItemProperty -LiteralPath $registration -Name DisplayName -Value 'My Gateway (Go)'
           Install-And-Check
           if ((Get-FileHash -LiteralPath $dataSentinel -Algorithm SHA256).Hash -ne $dataHash) { throw 'Upgrade changed application data' }
+          # Reject a mismatched installation marker before deleting any files.
+          $marker = Join-Path $install 'mygateway-go.install'
+          $originalMarker = [IO.File]::ReadAllBytes($marker)
+          $markerText = Get-Content -LiteralPath $marker -Raw
+          if (-not $markerText.Contains($install)) { throw 'Installation marker does not identify the test directory' }
+          $markerText.Replace($install, $env:RUNNER_TEMP) | Set-Content -LiteralPath $marker -Encoding unicode
+          try {
+            $invalid = Start-Process -FilePath (Join-Path $install 'Uninstall.exe') -ArgumentList @('/S', "_?=$install") -WindowStyle Hidden -PassThru
+            if (-not $invalid.WaitForExit(30000) -or $invalid.ExitCode -eq 0) { throw 'Uninstall accepted an invalid installation marker' }
+            if (-not (Test-Path -LiteralPath (Join-Path $install 'MyGateway.exe')) -or (Get-FileHash -LiteralPath $dataSentinel -Algorithm SHA256).Hash -ne $dataHash) { throw 'Invalid-marker verification deleted application files' }
+          } finally { [IO.File]::WriteAllBytes($marker, $originalMarker) }
+          # A directory junction inside data must not delete files outside this installation.
+          $outside = Join-Path $env:RUNNER_TEMP 'My Gateway uninstall outside sentinel'
+          New-Item -ItemType Directory -Path $outside | Out-Null
+          $outsideSentinel = Join-Path $outside 'keep.txt'
+          'Keep unrelated files outside the installation.' | Set-Content -LiteralPath $outsideSentinel -Encoding utf8
+          $outsideHash = (Get-FileHash -LiteralPath $outsideSentinel -Algorithm SHA256).Hash
+          New-Item -ItemType Junction -Path (Join-Path $install 'data\external-link') -Target $outside | Out-Null
+          foreach ($relative in @('data\gateway.sqlite','data\encryption.key','data\usage\chunks\request-log.sqlite','data\logs\desktop.log','data\profile\cache\entry','data\scripts\custom.js','runtime\extra-cache\entry','extra-file.txt')) {
+            $sentinel = Join-Path $install $relative
+            New-Item -ItemType Directory -Path (Split-Path -Parent $sentinel) -Force | Out-Null
+            'Application file removed by uninstall.' | Set-Content -LiteralPath $sentinel -Encoding utf8
+          }
+          $startup = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          New-Item -Path $startup -Force | Out-Null
+          Set-ItemProperty -LiteralPath $startup -Name MyGatewayGo -Value ('"' + (Join-Path $install 'MyGateway.exe') + '" --hidden')
           $uninstaller = Start-Process -FilePath (Join-Path $install 'Uninstall.exe') -ArgumentList '/S' -WindowStyle Hidden -PassThru
           if (-not $uninstaller.WaitForExit(60000)) { throw 'Silent uninstall timed out' }
           $deadline = [DateTime]::UtcNow.AddSeconds(120)
-          while ((Test-Path -LiteralPath (Join-Path $install 'mygateway-go.install')) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 250 }
-          if (Test-Path -LiteralPath (Join-Path $install 'MyGateway.exe')) { throw 'Uninstall left the executable installed' }
+          while ((Test-Path -LiteralPath $install) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 250 }
+          if (Test-Path -LiteralPath $install) { throw 'Uninstall left files or data in the installation directory' }
           foreach ($folder in $folders) {
             if (Test-Path -LiteralPath (Join-Path $folder 'My Gateway.lnk')) { throw 'Uninstall left an application shortcut' }
           }
           if (Test-Path -LiteralPath $registration) { throw 'Uninstall left application registration' }
-          if ((Get-FileHash -LiteralPath $dataSentinel -Algorithm SHA256).Hash -ne $dataHash) { throw 'Uninstall changed application data' }
-          Write-Output 'Fresh installation, legacy shortcut upgrade and uninstall verification passed.'
+          if ((Get-FileHash -LiteralPath $outsideSentinel -Algorithm SHA256).Hash -ne $outsideHash) { throw 'Uninstall followed a junction outside its installation' }
+          if (Get-ItemProperty -LiteralPath $startup -Name MyGatewayGo -ErrorAction SilentlyContinue) { throw 'Uninstall left its autostart entry' }
+          Write-Output 'Fresh installation, upgrade, complete uninstall and outside-directory protection verification passed.'
       - name: Preserve Setup and checksum
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -143,7 +170,7 @@ jobs:
             '- SQLite data, encrypted API keys, cache and bundled runtimes stay in the chosen installation directory.',
             '- Desktop and Start Menu shortcuts are named My Gateway, without the previous (Go) suffix.',
             '- Upgrading in the existing installation directory removes the legacy My Gateway (Go) shortcuts.',
-            '- Download and run the Windows x64 Setup installer. Uninstallation preserves the data directory.'
+            '- Uninstallation permanently removes the installation directory, all application data, shortcuts and autostart registration.'
           )
           $notes | Set-Content -LiteralPath build/release-notes.md -Encoding utf8
           gh release create $env:RELEASE_TAG $setup release/SHA256SUMS.txt --verify-tag --latest --title "My Gateway $env:RELEASE_TAG" --notes-file build/release-notes.md
