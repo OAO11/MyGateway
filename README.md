@@ -1,28 +1,13 @@
 # My Gateway
 
-My Gateway 是 Windows 本地桌面网关，用于统一管理 AI 模型供应商、API 密钥和模型，并为 Codex、Claude Code、OpenCode 等客户端配置接入。提供网关启停、请求日志、用量统计、会话管理和自定义脚本功能。
+My Gateway 是 Windows 本地 AI 请求网关，用于集中管理多个 AI 供应商和模型，让不同客户端通过统一的本地入口使用模型服务。
 
-## 本地运行
+主要功能：
 
-环境要求：Windows 10/11 x64、Node.js 24 LTS（含 npm）和 Git。构建时使用 Windows 的 .NET Framework C# 编译器。
+- 管理供应商、API Key 和模型，支持获取上游模型列表与测速。
+- 按客户端配置直连或聚合路由，兼容 Responses、Chat Completions 和 Messages 请求协议。
+- 查看、筛选和删除全局请求日志，统计请求量、Token 用量、缓存命中率与成功率。
+- 管理客户端配置、会话记录和自定义代理脚本。
+- 使用 SQLite 保存配置和分片日志，API Key 加密保存；程序数据默认位于安装目录下的 `data` 文件夹。
 
-```powershell
-git clone https://github.com/OAO11/MyGateway.git
-cd MyGateway
-npm ci
-npm start
-```
-
-首次安装依赖需要联网下载 Electron。启动后添加供应商地址、API Key 和模型，再在“客户端”页面选择供应商并保存同步。
-
-## 构建安装包
-
-```powershell
-npm run check
-npm run dist
-npm run verify:release
-```
-
-安装包输出到 `release/My-Gateway-Setup-版本-win-x64.exe`。运行后通过安装向导选择安装目录；`npm run dist:setup` 也可执行相同构建。GitHub Releases 同样发布 Setup 安装包。
-
-安装后的配置和数据保存在安装目录的 `data` 文件夹，自定义脚本保存在 `script` 文件夹。升级和卸载保留这些数据。关闭窗口会隐藏到托盘，从托盘菜单退出才会停止程序。
+项目使用 Go、TypeScript 和 Wails，提供 Windows Setup 安装包。

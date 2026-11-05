@@ -1,1 +1,0 @@
-const details=new URLSearchParams(location.search);document.querySelector('#fatal-title').textContent=details.get('title')||'My Gateway 启动失败';document.querySelector('#fatal-message').textContent=details.get('message')||'无法完成启动';for(const id of['#fatal-close','#fatal-exit'])document.querySelector(id).onclick=()=>window.close();

@@ -1,3 +1,0 @@
-import{parentPort,workerData}from'node:worker_threads';import{ScriptLogDatabase}from'./script-log-db.js';let db;
-try{db=new ScriptLogDatabase(workerData.dataRoot);parentPort.postMessage({ready:true});}catch{parentPort.postMessage({ready:false,error:'脚本日志数据库无法打开；原文件已保留。'});}
-parentPort.on('message',({id,method,payload})=>{try{if(!db)throw new Error('脚本日志数据库不可用');let data;if(method==='record'){db.record(payload);data={saved:true};}else if(method==='query')data=db.query(payload);else if(method==='close'){db.close();db=null;data={closed:true};}else throw new Error('未知日志操作');parentPort.postMessage({id,ok:true,data});if(method==='close')parentPort.close();}catch(e){parentPort.postMessage({id,ok:false,error:method==='record'?'脚本日志写入失败，请检查data/scripts空间和权限。':e.message});}});

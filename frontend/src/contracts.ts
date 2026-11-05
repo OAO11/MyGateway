@@ -1,0 +1,63 @@
+export type ClientId = 'codex' | 'claude' | 'opencode' | 'pi';
+export type Protocol = 'responses' | 'messages' | 'chat';
+export interface Model {
+ id:string; listed:boolean; displayName:string; requestModel:string;
+ reasoningLevels:string[]; reasoningDefault:string; inputModalities:string[];
+ contextWindow:number; maxInput:number; maxOutput:number; context1m:boolean;
+ opencodeProtocol:Protocol; clients:string[]; settingsManual?:boolean;
+ metadataSource?:string; metadataVendor?:string; defaultProfile?:string;
+ limitSources?:Record<string,string>; upstreamLimitFields?:Record<string,string>;
+ capabilitySource?:string; missing?:boolean; officialModelId?:string;
+}
+export interface Provider {id:string;name:string;baseUrl:string;kind:string;protocols:Protocol[];authMode:string;enabled:boolean;models:Model[];hasKey:boolean;lastDiscovery?:string;createdAt:string}
+export interface ClientRouting {mode:'direct'|'aggregate'|'providers';activeProviderId:string;providerIds:string[];modelIds:string[];defaultModel:string}
+export interface ClientStatus {installed?:boolean;version?:string;path?:string;status?:string;error?:string;reason?:string;canUpdate?:boolean;currentVersion?:string;latestVersion?:string;method?:string;remainingPath?:string}
+export interface Session {key:string;client:ClientId;id:string;directory:string;directoryKey:string;title:string;updatedAt:string;source?:string;file?:string;resumable?:boolean}
+export interface SessionData {sessions:Session[];groups:{key:string;directory:string;count:number;updatedAt:string}[];warnings:string[];sources?:unknown[];loading?:boolean;deleting?:boolean;error?:string;scannedAt?:string;truncated?:boolean;unknownCount?:number}
+export interface UsageStatus {error?:string;failedWrites?:number;saved?:number;pending?:number}
+export interface PromptState {id:string;kind:'delete'|'confirm'|'info'|'file'|'trust'|'install'|'update'|'uninstall'|'config';phase:'ready'|'preparing'|'validating'|'deleting'|'cleaning'|'updating'|'installing'|'uninstalling';title:string;text:string;warning?:string;confirmLabel?:string;detailsLabel?:string;details?:string[];count?:number;error?:string;progress?:string;file?:{mode:'open'|'save';extensions:string[];directory:string;defaultName:string}}
+export interface PromptAnswer {id:string;presented?:boolean;confirmed?:boolean;value?:unknown}
+export type GatewayMethod = 'getProviderKey'|'confirmAction'|'browseFiles'|'snapshot'|'usageQuery'|'deleteGlobalLogs'|'chooseFileDirectory'|'scriptList'|'scriptOpenDirectory'|'scriptGet'|'scriptLogs'|'scriptImport'|'scriptSave'|'scriptDelete'|'scriptPause'|'scriptRestart'|'checkProviders'|'saveMenuOrder'|'saveGatewayPort'|'saveProvider'|'deleteProvider'|'deleteProviders'|'discover'|'setClient'|'sync'|'restore'|'sessions'|'refreshSessions'|'deleteSessions'|'copySession'|'toggleGateway'|'setAutostart'|'openData'|'refreshClients'|'showClientErrorDetails'|'checkClientUpdates'|'installClient'|'uninstallClient'|'updateClient'|'updateAllClients'|'importProviders'|'exportProviders'|'importLegacyData';
+export interface FileListing {directory:string;parent:string;entries:{name:string;path:string;directory:boolean;size?:number}[];total:number;offset:number;hasMore:boolean;items?:unknown[];extensions?:string[];roots?:{name:string;path:string}[]}
+export interface OperationResult {cancelled?:boolean;message?:string;count?:number;port?:number;version?:string;remainingPath?:string;updated?:number;failed?:number;checked?:number;newClients?:string[];autoSync?:{client:string;status:string;error?:string}[]}
+export interface AppSnapshot {providers:Provider[];clients:Record<ClientId,ClientRouting>;syncStatus:Record<string,{dirty?:boolean;lastError?:string;time?:string}>;menuOrder:string[];runtime:RuntimeStatus;clientsDetected:Record<string,ClientStatus>;clientUpdates:Record<string,ClientStatus>;clientOperations:Record<string,ClientStatus>;clientInstallations:Record<string,ClientInstallation>;clientUpdateBatch:{running?:boolean;completed?:number;total?:number;currentClient?:string;error?:string;results?:OperationResult[]};paths:Record<string,string>;backups:{client:string;time:string;files:string[]}[];providerChecks?:Record<string,ProviderCheck>;sessionStatus?:Pick<SessionData,'loading'|'deleting'|'error'|'scannedAt'>;port:number;launchAtLogin:boolean}
+export interface ProviderCheck {id:string;status:string;error?:string;latencyMs?:number;time?:string;models?:number}
+export interface ClientInstallation {canInstall?:boolean;canUninstall?:boolean;channel?:string;directory?:string;packageDirectory?:string;reason?:string}
+export interface ScriptInstance {providerId:string;provider:string;scriptId:string;scriptName:string;runId:string;status:string;error:string;startedAt:number;port:number}
+export interface ScriptLogStatus {error:string;failed:number;dropped:number}
+export interface ScriptRecord {id:string;name:string;code:string;enabled:boolean;providerIds:string[];maxRetries:number;baseDelayMs:number;maxDelayMs:number;createdAt:string;updatedAt:string;managedFile:string;managedPath:string;storageStatus:string;storageError:string;approved:boolean;bytes:number}
+export interface ScriptLogRow {seq:number;time:number;runId:string;scriptId:string;scriptName:string;providerId:string;provider:string;level:string;message:string}
+export interface ScriptLogResult {rows:ScriptLogRow[];total:number;page:number;pageSize:number;pages:number;snapshot:number}
+export interface ScriptsResult {scripts:ScriptRecord[];instances:ScriptInstance[];paused:string[];logs:ScriptLogStatus;storage:{directory:string;warnings:string[];migrationError?:string}}
+export interface RuntimeStatus {
+ running:boolean;lastError:string;port:number;startupReadyMs:number;tray:boolean;encryption:string;dataDir:string;requestCount:number;
+ usage:UsageStatus;autoSync:{running?:boolean;results?:OperationResult[]};
+ scripts:{instances:ScriptInstance[];paused:string[];logs:ScriptLogStatus};
+ storage:{mode:string;scriptDir:string;profileDir:string;sessionDir:string;tempDir:string;logsDir:string;crashesDir:string;migration:{status:string;source?:string;destination?:string;message?:string}};
+}
+export interface UsageRow {
+ id?:string;startedAt?:number;client?:ClientId;providerId:string;provider:string;model?:string;endpoint?:string;status?:number;outcome?:string;
+ inputTokens:number|null;outputTokens:number|null;newInputTokens?:number|null;totalTokens:number|null;cacheReadTokens:number|null;cacheWriteTokens?:number|null;reasoningTokens?:number|null;
+ durationMs?:number|null;firstTokenMs?:number|null;tokensPerSecond?:number|null;streaming?:number;reasoningEffort?:string|null;errorMessage?:string|null;usageState?:string;usageNote?:string|null;
+ requests?:number;successes?:number;errors?:number;lastAt?:number;avgDurationMs?:number|null;avgFirstTokenMs?:number|null;
+}
+export interface UsageResult {
+ rows:UsageRow[];summary:Record<string,number|null>;chart:{label:string;requests:number;tokens:number|null;knownUsage:number}[];bucket:string;
+ counts:{requests:number;providers:number;models:number};totalRows:number;page:number;pageSize:number;pageCount:number;snapshot:number;
+ options:{providers:{id:string;name:string}[];models:string[];statuses:number[]};history:{total:number;first:number|null;retention:string};refreshedAt:string;
+}
+export interface SpecializedResults {
+ getProviderKey:{key:string};snapshot:AppSnapshot;checkProviders:ProviderCheck[];sessions:SessionData;browseFiles:FileListing;
+ chooseFileDirectory:{cancelled:boolean;directory?:string};usageQuery:UsageResult;
+ scriptList:ScriptsResult;scriptGet:ScriptRecord;scriptLogs:ScriptLogResult;
+ discover:{models:Model[];lastDiscovery:string};checkClientUpdates:Record<string,ClientStatus>;
+}
+export type MethodResult<K extends GatewayMethod> = K extends keyof SpecializedResults ? SpecializedResults[K] : OperationResult;
+export interface GatewayAPI {
+ invoke<K extends GatewayMethod>(method:K,payload?:unknown):Promise<MethodResult<K>>;
+ promptState():Promise<PromptState|null>;
+ answerPrompt(answer:PromptAnswer):Promise<void>;
+ onPrompt(callback:(state:PromptState|null)=>void):()=>void;
+ onChange(callback:()=>void):()=>void;
+}
+declare global {interface Window {gateway:GatewayAPI}}

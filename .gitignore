@@ -1,44 +1,19 @@
-# Dependencies and build/test output
-/node_modules/
-/.test-artifacts/
-/coverage/
+/frontend/node_modules/
+/frontend/dist/
+/build/bin/
+/build/cache/
+/verification/
 /release/
-/dist/
-/out/
-/build/payload-files.nsh
-/build/storage-key-validator.exe
-/build/storage-key-validator.json
-
-# Local application data, imported scripts and credentials
+*.syso
+*.log
 /data/
-/.dev-data/
-/script/
+/portable.flag
 .env
 .env.*
-!.env.example
-*.log
 *.sqlite
 *.sqlite-*
 *.db
 *.db-*
+
 *.key
-*.pem
-*.pfx
-*.p12
-
-# Local handoff notes and original UI reference screenshots
-# Runtime assets remain tracked; retired documentation and fixtures stay local.
-/task-file/
-/img/
-/docs/
-/test/
-/design/
-
-# Editor/OS/Python caches
-/.vscode/
-/.idea/
-.DS_Store
-Thumbs.db
-Desktop.ini
-__pycache__/
-*.py[cod]
+*.migrated

@@ -1,0 +1,170 @@
+import type {GatewayMethod, MethodResult, AppSnapshot} from "../contracts.ts";
+import {eventElement, formField} from "../dom.ts";
+import {query, queryAll} from "../dom.ts";
+import {createHistorySelects} from './history-select.ts';
+const providerSelects=createHistorySelects();
+import {mountCodeEditor} from './code-editor.ts';
+import {createClientApplicationsView}from'./client-applications-view.ts';
+import{createModelPlazaView}from'./model-plaza-view.ts';
+import{createSettingsView}from'./settings-view.ts';import{createProvidersView}from'./providers-view.ts';import{normalizeMenuOrder}from'../core/preferences.ts';
+import {CLIENT_LABELS,visibleClientIds}from'../core/client-registry.ts';
+import{createGlobalLogsView}from'./global-logs-view.ts';
+import {createClientRoutingView}from'./client-routing-view.ts';
+import {mountActionConfirmation}from'./action-confirmation.ts';
+import {createOverviewView} from './overview-view.ts';
+import {createScriptsView}from'./scripts-view.ts';
+import {createUsageView}from'./usage-view.ts';
+import {clientIcon}from'./client-icons.ts';
+import {createSessionsView}from'./sessions-view.ts';
+import {clientReadiness}from'../core/client-readiness.ts';
+import {createModelEditor}from'./model-editor.ts';
+import { prepareModelLimits, effectiveLimits } from '../core/model-limits.ts';
+const icons={
+ eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+ 'eye-off':'<path d="m3 3 18 18M9.8 5.2A12 12 0 0 1 12 5c6.5 0 10 7 10 7a19 19 0 0 1-3.1 3.8M6.1 6.1A22 22 0 0 0 2 12s3.5 7 10 7a12 12 0 0 0 5.1-1.2M10 10a3 3 0 0 0 4 4"/>',
+ link:'<path d="M10 13a5 5 0 0 0 7 .3l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7-.3l-3 3a5 5 0 0 0 7 7l2-2"/>',
+ globe:'<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 9h18M3 15h18"/>',
+ save:'<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12l4 4v12a2 2 0 0 1-2 2Z"/><path d="M7 3v6h10V3M7 21v-8h10v8"/>',
+ copy:'<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V3H3v13h5"/>',
+ expand:'<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/>',
+ dashboard:'<rect x="3" y="3" width="7" height="10" rx="1.5"/><rect x="14" y="3" width="7" height="6" rx="1.5"/><rect x="3" y="17" width="7" height="4" rx="1.5"/><rect x="14" y="13" width="7" height="8" rx="1.5"/>',
+ providers:'<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 4 16 4 16 0V5M4 12v7c0 4 16 4 16 0v-7"/>',
+ plug:'<path d="M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0Zm6 9v4M3 8h18"/>',
+ history:'<path d="M3 11a9 9 0 1 1 2.5 7M3 4v7h7m2-4v6l4 2"/>',
+ code:'<path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 3l-4 18"/>',
+ logs:'<path d="M14 3H5v18h14V8Zm0 0v5h5M8 12h8M8 16h8M8 8h2"/>',
+ columns:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/>',
+ chart:'<path d="M3 3v18h18M7 16v-5m5 5V7m5 9V4"/>',
+ sliders:'<path d="M4 5h5m4 0h7M4 12h9m4 0h3M4 19h2m4 0h10"/><circle cx="11" cy="5" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="19" r="2"/>',
+ folder:'<path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+ search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
+ grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+ server:'<rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01M11 6.5h6M11 17.5h6"/>',
+ terminal:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/>',
+ activity:'<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+ settings:'<path d="m9 3-.6 2.2-2 .9-2-.7-2 3.4L4 10.5v3L2.4 15l2 3.4 2-.6 2 .9L9 21h4l.6-2.3 2-.9 2 .6 2-3.4-1.5-1.5v-3l1.5-1.7-2-3.4-2 .7-2-.9L13 3Z"/><circle cx="11" cy="12" r="3"/>',
+ shield:'<path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6Z"/><path d="m8 12 3 3 5-6"/>',
+ power:'<path d="M12 2v9m-5-6a8 8 0 1 0 10 0"/>',
+ lock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/>',
+ plus:'<path d="M12 5v14M5 12h14"/>',
+ arrow:'<path d="M5 12h14m-5-5 5 5-5 5"/>',
+ refresh:'<path d="M20 8a8 8 0 0 0-14-3L3 8m0-5v5h5M4 16a8 8 0 0 0 14 3l3-3m0 5v-5h-5"/>',
+ x:'<path d="m6 6 12 12M6 18 18 6"/>',
+ info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.01"/>',
+ edit:'<path d="m15 4 5 5M4 20l5-1L21 7a2 2 0 0 0-4-4L5 15Z"/>',
+ trash:'<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>',
+ upload:'<path d="M12 16V3m-5 5 5-5 5 5M4 16v5h16v-5"/>',
+ download:'<path d="M12 3v13m-5-5 5 5 5-5M4 16v5h16v-5"/>',
+ layers:'<path d="m12 3 10 6-10 6L2 9Zm-10 12 10 6 10-6M2 15l10 6 10-6"/>',
+ check:'<path d="m5 12 4 4L19 6"/>'
+};
+const icon=name=>`<i>${svg(name)}</i>`;const svg=name=>`<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]||icons.grid}</svg>`;
+function hydrateIcons(){queryAll('[data-icon]').forEach(e=>e.innerHTML=svg(e.dataset.icon));}
+const $=query;const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let state:AppSnapshot;let page='overview',draft=null,search='',toastTimer,clientSetupTarget=null;const names=CLIENT_LABELS;let clientScanRunning=false;
+const pageNames={sessions:'会话记录',overview:'工作台',providers:'供应商',models:'模型广场',clients:'客户端',scripts:'自定义脚本',usage:'用量统计','global-logs':'全局日志',settings:'设置与备份'};
+function api<K extends GatewayMethod>(method:K,payload?:unknown):Promise<MethodResult<K>> {return window.gateway.invoke(method,payload);}
+function toast(text,error=false){const e=$('#toast');e.textContent=text;e.className='show'+(error?' error':'');clearTimeout(toastTimer);toastTimer=setTimeout(()=>e.className='',error?6500:4000);}
+async function action(fn){try{return await fn();}catch(e){toast(e.message,true);}}
+async function confirmAction(title,text,kind = "confirm"){const answer=await api('confirmAction',{title,text,kind});return!answer.cancelled;}
+function showAutoSync(result){const outcomes=result?.autoSync||[];const errors=outcomes.filter(x=>['error','cancelled'].includes(x.status));if(errors.length){toast('接入选择已保存，配置同步未完成：'+errors.map(x=>`${names[x.client]} ${x.error||'已取消'}`).join('；'),true);}else toast(outcomes.length?'已保存并同步 '+outcomes.map(x=>names[x.client]).join('、')+'，请重启 CLI':'已保存，客户端配置无需更新');}
+const sessionsView=createSessionsView({api,esc,icon,toast});
+const usageView=createUsageView({api,esc,icon,toast,storage:window.localStorage});
+const globalLogsView=createGlobalLogsView({api,esc,icon,toast,getState:()=>state});
+const scriptsView=createScriptsView({api,esc,icon,toast,refreshApp:()=>refresh()});
+function syncBadge(c){if(state.runtime.autoSync?.running)return '<span class="badge">配置同步中</span>';const s=state.syncStatus[c];if(s?.lastError)return '<span class="badge warn" title="'+esc(s.lastError)+'">配置同步未完成</span>';return s&&!s.dirty?'<span class="badge ready">已同步</span>':s?.dirty?'<span class="badge warn">待重新同步</span>':'<span class="badge">尚未接入</span>';}
+function clientLogo(c){return `<span class="client-logo ${c}">${clientIcon(c)}</span>`;}
+function empty(title,desc,button=false){return `<div class="empty"><div class="empty-art"><img src="/assets/ui/provider-empty.png" alt=""></div><h3>${title}</h3><p>${desc}</p>${button?`<button class="button secondary" data-action="add">${icon('plus')}添加第一个供应商</button>`:''}</div>`;}
+function heading(title,desc,buttons=''){return `<div class="page-heading">${title==='客户端'?`<span class="heading-emblem">${icon('plug')}</span>`:''}<div><h1>${title}</h1><p>${desc}</p></div><div class="heading-actions">${buttons}</div></div>`;}
+const providersView=createProvidersView({getState:()=>state,esc,icon,heading,empty});
+const providerTable=providers=>providersView.table(providers);
+const overviewView=createOverviewView({getState:()=>state,esc,icon,clientLogo,syncBadge,providerTable});
+function overview(){return overviewView.render();}
+function providersPage(){return providersView.render();}
+const modelPlazaView=createModelPlazaView({getState:()=>state,esc,icon,heading,storage:window.localStorage,toast});
+const clientRouting=createClientRoutingView({getState:()=>state,esc,icon});
+const clientApplications=createClientApplicationsView({getState:()=>state,esc,icon,routing:clientRouting,syncBadge});
+function clientsPage(){return heading('客户端','管理本机客户端的安装、版本与模型接入。',`<button class="button secondary" data-action="refresh-clients" ${clientScanRunning?'disabled':''}>${icon('refresh')}${clientScanRunning?'检测中…':'更新检测'}</button>`)+clientApplications.render();}
+const settingsView=createSettingsView({getState:()=>state,esc,heading,names,visibleClientIds,icon});
+function settingsPage(){return settingsView.render();}
+function render(){
+ if(!state||confirmationUI.isOpen()||sessionsView.isDeleting())return;
+ const navigation=query('.sidebar nav');for(const id of normalizeMenuOrder(state.menuOrder)){const item=query('.nav[data-page="'+id+'"]');if(item)navigation.append(item);}
+ const gatewayAddress=query('#gateway-address');if(gatewayAddress)gatewayAddress.textContent='本地网关 · 127.0.0.1:'+state.runtime.port;
+ const content=$('#content');clientApplications.capture();clientRouting.capture();providersView.captureViewport(content);sessionsView.captureViewport(content);usageView.captureViewport(content);globalLogsView.captureViewport(content);scriptsView.captureViewport(content);modelPlazaView.captureViewport(content);document.body.dataset.page=page;content.dataset.page=page;content.classList.toggle('sessions-page',page==='sessions');content.classList.toggle('usage-page',page==='usage');content.classList.toggle('global-log-page',page==='global-logs');content.classList.toggle('scripts-page',page==='scripts');
+ $('#breadcrumb').textContent=pageNames[page];$('#nav-count').textContent=String(state.providers.length);
+ queryAll('.nav').forEach(n=>{const active=n.dataset.page===page;n.classList.toggle('active',active);if(active)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');});
+ const toggle=$('#gateway-toggle');toggle.classList.toggle('is-running',state.runtime.running);toggle.classList.toggle('is-stopped',!state.runtime.running);toggle.setAttribute('aria-pressed',String(state.runtime.running));toggle.setAttribute('aria-label',state.runtime.running?'关闭本地网关':'开启本地网关');toggle.title=state.runtime.running?'关闭本地网关':'开启本地网关';
+ $('#runtime').className='status-pill'+(state.runtime.running?'':' off');
+ $('#runtime').innerHTML=`<span class="dot"></span>${state.runtime.running?'本地网关运行中':'网关已停止'}`;
+ const notices=(state.runtime.lastError?`<div class="error-banner">${esc(state.runtime.lastError)}</div>`:'')+(['conflict','cleanup-pending'].includes(state.runtime.storage?.migration?.status)?`<div class="notice" role="status">${esc(state.runtime.storage.migration.message)}（详情见设置与备份）</div>`:'');
+ // Session alerts share the bounded header; multiple warnings cannot squeeze the list out of the window.
+ content.innerHTML=page==='sessions'?sessionsView.render(notices):page==='usage'?usageView.render(state.runtime.usage,notices):page==='global-logs'?globalLogsView.render(state.runtime.usage,notices):notices+({overview,providers:providersPage,models:()=>modelPlazaView.render(),clients:clientsPage,scripts:()=>scriptsView.render(),settings:settingsPage}[page]());
+ hydrateIcons();clientRouting.restore();if(page==='providers')providersView.restoreViewport(content);if(page==='sessions')sessionsView.restoreViewport(content);if(page==='usage')usageView.restoreViewport(content);if(page==='global-logs')globalLogsView.restoreViewport(content);if(page==='scripts')scriptsView.restoreViewport(content);if(page==='models')modelPlazaView.restoreViewport(content);
+}
+async function refresh({live=false}={}){state=await api('snapshot');if(page==='sessions')await sessionsView.refresh();if(page==='usage')await usageView.refresh({live:true});if(page==='global-logs')await globalLogsView.refresh({live});if(page==='scripts')await scriptsView.refresh(state.providers,{live:true});// Keep the active port field intact while background snapshots update.
+if(!$('#provider-dialog').open&&!(page==='settings'&&document.activeElement?.id==='gateway-port'))render();}
+function openProvider(id: string = undefined,client='codex',chooseModels=false){clientSetupTarget=chooseModels?client:null;draft=id?structuredClone(state.providers.find(p=>p.id===id)):{name:'',kind:'custom',baseUrl:'',authMode:'bearer',protocols:['responses','messages','chat'],models:[],enabled:true};draft.models=draft.models.map(prepareModelLimits);const f=$('#provider-form');providerSelects.capture({remove:true});f.reset();formField(f,"name").value=draft.name;formField(f,"baseUrl").value=draft.baseUrl;formField(f,"authMode").value=draft.authMode;for(const p of ['responses','messages','chat'])formField(f,p).checked=draft.protocols.includes(p);resetProviderKey();formField(f,"key").value='';formField(f,"key").placeholder=draft.hasKey?'已加密保存，留空不更换 Key':'sk-…（仅在本机加密保存）';$('#provider-title').textContent=id?'编辑供应商':'添加供应商';$('#form-error').textContent='';modelEditor.load();$('#provider-dialog').showModal();providerSelects.restore(f,'provider');hydrateIcons();if(chooseModels&&id)action(()=>modelEditor.openPicker());}
+function resetProviderKey(){const input=query('#provider-api-key');input.type='password';input.value='';const button=query('#provider-key-toggle');button.setAttribute('aria-pressed','false');button.setAttribute('aria-label','显示 API Key');button.title='显示 API Key';button.innerHTML=icon('eye');}
+$('#provider-dialog').addEventListener('close',resetProviderKey);
+query('#provider-key-toggle').addEventListener('click',()=>action(async()=>{
+ const input=query('#provider-api-key'),button=query('#provider-key-toggle');const show=input.type==='password';
+ button.disabled=true;try{if(show&&!input.value&&draft?.id&&draft.hasKey){const providerId=draft.id;const result=await api('getProviderKey',providerId);if(!$('#provider-dialog').open||draft?.id!==providerId)return;input.value=result.key;}
+ input.type=show?'text':'password';button.setAttribute('aria-pressed',String(show));const label=show?'隐藏 API Key':'显示 API Key';button.setAttribute('aria-label',label);button.title=label;button.innerHTML=icon(show?'eye-off':'eye');}finally{button.disabled=false;}
+}));
+function readDraft(){const f=$('#provider-form');return {...draft,name:formField(f,"name").value,baseUrl:formField(f,"baseUrl").value,key:formField(f,"key").value,authMode:formField(f,"authMode").value,protocols:['responses','messages','chat'].filter(p=>formField(f,p).checked)};}
+async function updateClient(c,patch){const r=await api('setClient',{client:c,...state.clients[c],...patch});await refresh();showAutoSync(r);}
+async function doSync(c){if(!await confirmAction(`接管 ${names[c]} 配置？`,'将先加密备份当前文件，再合并模型连接与列表配置。\n权限、MCP 和其他无关设置会保留。同步后请重启客户端。'))return;const r=await api('sync',c);if(r.cancelled)return;toast(r.message);await refresh();}
+async function restore(c){if(!await confirmAction(`恢复 ${names[c]} 原配置？`,'恢复首次接管前的网关受管字段，保留后来修改的其他设置。遇到受管字段冲突会再次确认。'))return;const result=await api('restore',c);if(result.cancelled)return;toast(result.message||'原配置已恢复，请重启客户端');await refresh();}
+document.addEventListener('click',e=>{const b=eventElement(e)?.closest<HTMLButtonElement>('[data-action]');if(!b||b.disabled)return;action(async()=>{switch(b.dataset.action){
+ case 'page':page=b.dataset.page;await refresh();break;
+ case 'test-provider':case 'test-providers':{const ids=b.dataset.action==='test-provider'?[b.dataset.id]:providersView.selection();b.disabled=true;const result=await api('checkProviders',ids);await refresh();const succeeded=result.filter(item=>item.status==='success').length,failed=result.filter(item=>item.status==='error').length;toast('连通性测试完成：成功 '+succeeded+' 个'+(failed?'，失败 '+failed+' 个':''),!!failed);break;}
+ case 'menu-up':settingsView.move(b.dataset.menuId,-1);render();break;case 'menu-down':settingsView.move(b.dataset.menuId,1);render();break;case 'menu-default':settingsView.reset();render();break;
+ case 'save-menu-order':await api('saveMenuOrder',settingsView.payload());settingsView.saved();await refresh();toast('菜单顺序已保存');break;
+ case 'save-gateway-port':{const port=$('#gateway-port').value;settingsView.setPort(port);settingsView.setSaving(true);render();try{const result=await api('saveGatewayPort',port);settingsView.portSaved();await refresh();const errors=(result.autoSync||[]).filter(item=>['error','cancelled'].includes(item.status));toast('网关端口 '+result.port+' 已立即生效，无需重启网关'+(errors.length?'；部分客户端尚未同步，请在客户端页重试':result.autoSync?.length?'；请重启已接入的 CLI 读取新地址':''),!!errors.length);}finally{settingsView.setSaving(false);await refresh();}break;}
+ case 'add':openProvider();break;
+ case 'edit':openProvider(b.dataset.id);break;
+ case 'client-models':page='clients';await refresh();break;
+ case 'start-gateway':if(!state.runtime.running)await api('toggleGateway');await refresh();break;
+ case 'enable':{const p=state.providers.find(p=>p.id===b.dataset.id);await api('saveProvider',{...p,enabled:!p.enabled});clientRouting.reset();await refresh();toast('供应商状态已保存；客户端配置可在客户端页同步');break;}
+ case 'delete':case 'delete-providers':{b.disabled=true;try{const batch=b.dataset.action==='delete-providers',r=await api(batch?'deleteProviders':'deleteProvider',batch?providersView.selection():b.dataset.id);if(!r.cancelled){clientRouting.reset();await refresh();toast((batch?'已删除 '+r.count+' 个供应商':'供应商已删除')+'，请在客户端页同步受影响的配置');}}finally{if(b.isConnected)b.disabled=false;}}break;
+ case 'mode':clientRouting.mode(b.dataset.client,b.dataset.mode);render();break;
+ case 'discard-routing':clientRouting.discard(b.dataset.client);render();break;
+ case 'save-routing':{b.disabled=true;try{const r=await api('setClient',clientRouting.payload(b.dataset.client));clientRouting.discard(b.dataset.client);await refresh();showAutoSync(r);}finally{if(b.isConnected)b.disabled=false;}break;}
+ case 'sync':await doSync(b.dataset.client);break;
+ case 'restore':await restore(b.dataset.client);break;
+ case 'toggle-client-config':clientApplications.toggle(b.dataset.client);break;
+ case 'install-client':{const r=await api('installClient',b.dataset.client);if(!r.cancelled)toast(`已安装 ${names[b.dataset.client]} ${r.version}`);await refresh();break;}
+ case 'uninstall-client':{const r=await api('uninstallClient',b.dataset.client);if(!r.cancelled)toast(r.remainingPath?'已卸载所选位置，检测到另一处安装':'已卸载 '+names[b.dataset.client]);await refresh();break;}
+ case 'update-client':{const r=await api('updateClient',b.dataset.client);if(!r.cancelled)toast(`已更新 ${names[b.dataset.client]} 至 ${r.version}，请重启 CLI`);await refresh();break;}
+ case 'update-all-clients':{const r=await api('updateAllClients');if(!r.cancelled)toast(`全部升级完成：成功 ${r.updated} 个，失败 ${r.failed} 个${r.failed?'，失败原因见客户端卡片':'，请重启 CLI'}`);await refresh();break;}
+ case 'client-error-details':await api('showClientErrorDetails',b.dataset.client);break;
+ case 'check-updates':await api('checkClientUpdates');await refresh();break;
+ case 'refresh-clients':if(clientScanRunning)break;clientScanRunning=true;render();try{const result=await api('refreshClients');await refresh();toast((result.newClients?.length?'发现新客户端：'+result.newClients.map(c=>names[c]).join('、')+'；':'客户端检测完成；')+'已检查 '+result.checked+' 个已安装客户端版本'+(result.failed?'，'+result.failed+' 个版本检查失败，可重新检测':''),!!result.failed);}finally{clientScanRunning=false;render();}break;
+ case 'import-legacy':{const result=await api('importLegacyData');if(!result.cancelled){toast(result.message||'旧数据导入完成');await refresh();}break;}
+ case 'open-data':await api('openData');break;
+ case 'import':{const r=await api('importProviders');if(r.count)toast(`已导入 ${r.count} 个供应商`);await refresh();break;}
+ case 'export':{const r=await api('exportProviders');if(!r.cancelled)toast('供应商模板已导出，不包含 Key');break;}
+ }});});
+queryAll('.nav').forEach(b=>b.addEventListener('click',()=>action(async()=>{page=b.dataset.page;await refresh();})));
+$('#content').addEventListener('click',e=>{if(page==='sessions'&&(eventElement(e)?.closest<HTMLElement>('[data-session-action]')||eventElement(e)?.closest<HTMLElement>('[data-session-directory]')))action(async()=>{try{await sessionsView.handle(e.target);}finally{if(page==='sessions')render();}});});
+$('#content').addEventListener('submit',e=>{if(eventElement(e)?.id==='plaza-filter-form'){e.preventDefault();modelPlazaView.search(eventElement(e)?.querySelector<HTMLInputElement>('#plaza-search').value);render();return;}if(eventElement(e)?.id!=='global-log-filter-form')return;e.preventDefault();action(async()=>{const pending=globalLogsView.search(eventElement(e)?.querySelector<HTMLInputElement>('#global-log-search').value);render();await pending;render();});});
+$('#content').addEventListener('click',e=>{if(page==='global-logs'&&eventElement(e)?.closest<HTMLElement>('[data-global-action]'))action(async()=>{const pending=globalLogsView.handle(e.target);render();if(await pending)render();});});
+document.addEventListener('pointerdown',e=>{if(page==='usage')usageView.dismissColumns(e.target,$('#content'));if(page==='models')modelPlazaView.dismissColumns(e.target,$('#content'));});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&((page==='usage'&&usageView.escapeColumns())||(page==='models'&&modelPlazaView.escapeColumns()))){e.preventDefault();render();}});
+$('#content').addEventListener('click',e=>{if(page==='usage'&&eventElement(e)?.closest<HTMLElement>('[data-usage-action]'))action(async()=>{const pending=usageView.handle(e.target);render();if(await pending)render();});});
+$('#content').addEventListener('click',e=>{if(page==='scripts'&&eventElement(e)?.closest<HTMLElement>('[data-script-action]'))action(async()=>{if(await scriptsView.handle(e.target))render();});});
+$('#gateway-toggle').onclick=()=>action(async()=>{await api('toggleGateway');await refresh();});
+$('#content').addEventListener('change',e=>action(async()=>{const t=eventElement(e) as HTMLInputElement;if(page==='models'&&modelPlazaView.change(t)){render();return;}if(page==='global-logs'){if(t.id==='global-log-search')return;const pending=globalLogsView.change(t);render();if(await pending)render();return;}if(page==='scripts'){if(await scriptsView.change(t))render();return;}if(page==='usage'){const pending=usageView.change(t);render();if(await pending)render();return;}if(page==='sessions'&&sessionsView.filter(t)){render();return;}if(page==='clients'&&clientRouting.change(t)){render();return;}if(page==='providers'&&providersView.change(t)){render();return;}if(t.id==='autostart'){try{await api('setAutostart',t.checked);}finally{await refresh();}}}));
+$('#content').addEventListener('input',e=>{if(page==='sessions'&&eventElement(e)?.id==='session-search'){const pos=(eventElement(e) as HTMLInputElement)?.selectionStart;sessionsView.filter(e.target);render();$('#session-search').focus();$('#session-search').setSelectionRange(pos,pos);return;}if(eventElement(e)?.id==='gateway-port'){settingsView.setPort((eventElement(e) as HTMLInputElement)?.value);return;}if(eventElement(e)?.id==='provider-search'){providersView.search((eventElement(e) as HTMLInputElement)?.value);const start=(eventElement(e) as HTMLInputElement)?.selectionStart;render();$('#provider-search').focus();$('#provider-search').setSelectionRange(start,start);}});
+function closeProvider(){$('#provider-dialog').close();draft=null;clientSetupTarget=null;refresh().catch(e=>toast(e.message,true));}
+$('#close-dialog').onclick=closeProvider;$('#cancel-dialog').onclick=closeProvider;$('#provider-dialog').addEventListener('cancel',()=>{draft=null;setTimeout(()=>refresh(),0);});
+const modelEditor=createModelEditor({getDraft:()=>draft,getState:()=>state,readDraft,api,toast,confirmAction,esc,icon});
+$('#provider-form').onsubmit=async e=>{e.preventDefault();$('#save-provider').disabled=true;$('#form-error').textContent='';try{const result=await api('saveProvider',readDraft());closeProvider();toast('供应商已保存；请在客户端页选择需要的模型');}catch(e){$('#form-error').textContent=e.message;}finally{$('#save-provider').disabled=false;}};
+let refreshTimer;window.gateway.onChange(()=>{if(['usage','scripts','global-logs'].includes(page)&&refreshTimer)return;clearTimeout(refreshTimer);refreshTimer=setTimeout(()=>{refreshTimer=null;refresh({live:true}).catch(e=>toast(e.message,true));},['usage','scripts','global-logs'].includes(page)?300:120);});
+const confirmationUI=mountActionConfirmation({onClosed:()=>{refresh().catch(e=>toast(e.message,true));}});
+scriptsView.initEditor();mountCodeEditor({confirmAction,toast});hydrateIcons();refresh().catch(e=>toast(e.message,true));
+
+let draggedMenu=null;$('#content').addEventListener('dragstart',event=>{const item=eventElement(event)?.closest<HTMLElement>('[data-menu-item]');if(item){draggedMenu=item.dataset.menuItem;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',draggedMenu);}});$('#content').addEventListener('dragover',event=>{if(draggedMenu&&eventElement(event)?.closest<HTMLElement>('[data-menu-item]'))event.preventDefault();});$('#content').addEventListener('drop',event=>{const item=eventElement(event)?.closest<HTMLElement>('[data-menu-item]');if(item&&draggedMenu){event.preventDefault();settingsView.drop(draggedMenu,item.dataset.menuItem);draggedMenu=null;render();}});$('#content').addEventListener('dragend',()=>draggedMenu=null);
+
+$('#content').addEventListener('click',event=>{if(page==='models'&&modelPlazaView.handle(event.target))render();});

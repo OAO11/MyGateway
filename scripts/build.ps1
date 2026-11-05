@@ -1,0 +1,49 @@
+param([switch]$Setup,[string]$NsisPath)
+$ErrorActionPreference = 'Stop'
+$buildRoot = Split-Path -Parent $PSScriptRoot
+Set-Location -LiteralPath $buildRoot
+function Invoke-Checked([string]$Executable,[string[]]$Arguments) {
+ & $Executable @Arguments
+ if ($LASTEXITCODE -ne 0) { throw "$Executable failed with exit code $LASTEXITCODE" }
+}
+New-Item -ItemType Directory -Force build\bin\runtime,build\cache,release | Out-Null
+Invoke-Checked 'npm.cmd' @('ci','--prefix','frontend','--no-audit','--no-fund')
+Invoke-Checked 'npm.cmd' @('run','build','--prefix','frontend')
+Invoke-Checked 'go' @('vet','./...')
+$wailsCommand = Get-Command wails3 -ErrorAction SilentlyContinue
+$wailsPath = if ($wailsCommand) { $wailsCommand.Source } else { Join-Path ((& go env GOPATH).Trim()) 'bin\wails3.exe' }
+if (-not (Test-Path -LiteralPath $wailsPath)) { throw 'Install Wails CLI: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0' }
+Invoke-Checked $wailsPath @('generate','syso','-arch','amd64','-icon','frontend/public/assets/icon.ico','-info','packaging/windows/info.json','-manifest','packaging/windows/app.manifest','-out','resource_windows_amd64.syso')
+Invoke-Checked 'go' @('build','-tags','production','-trimpath','-ldflags','-s -w -H windowsgui','-o','build/bin/MyGateway.exe','.')
+$nodeVersion = '24.13.0'
+$nodeHash = 'D14BA95CDCE1EF7DC9AD3AC74949CA5DB38B27378EE30F30A23CF26F9E875A11'
+$nodeDestination = Join-Path $buildRoot 'build\bin\runtime\node.exe'
+$nodeInstalled = (Get-Command node -ErrorAction SilentlyContinue).Source
+if (-not (Test-Path -LiteralPath $nodeDestination) -or (Get-FileHash -LiteralPath $nodeDestination -Algorithm SHA256).Hash -ne $nodeHash) {
+ if ($nodeInstalled -and (Get-FileHash -LiteralPath $nodeInstalled -Algorithm SHA256).Hash -eq $nodeHash) { Copy-Item -LiteralPath $nodeInstalled -Destination $nodeDestination }
+ else { Invoke-WebRequest -UseBasicParsing "https://nodejs.org/dist/v$nodeVersion/win-x64/node.exe" -OutFile $nodeDestination }
+}
+if ((Get-FileHash -LiteralPath $nodeDestination -Algorithm SHA256).Hash -ne $nodeHash) { throw 'Node.js runtime SHA-256 mismatch' }
+$licenseFile = Join-Path $buildRoot 'build\bin\runtime\LICENSE.node.txt'
+if (-not (Test-Path -LiteralPath $licenseFile)) { Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/nodejs/node/v$nodeVersion/LICENSE" -OutFile $licenseFile }
+Copy-Item -LiteralPath LICENSE,README.md -Destination build\bin
+& (Join-Path $PSScriptRoot 'prepare-webview2.ps1')
+Invoke-Checked 'node' @('scripts/third-party-notices.mjs')
+$exeInfo = (Get-Item -LiteralPath build\bin\MyGateway.exe).VersionInfo
+if ($exeInfo.FileVersion -ne '0.4.2.0') { throw 'EXE version resource verification failed' }
+if ($Setup) {
+ if (-not $NsisPath) {
+  $nsisCommand = Get-Command makensis -ErrorAction SilentlyContinue
+  if ($nsisCommand) { $NsisPath = $nsisCommand.Source }
+  else {
+   $candidates = @("${env:ProgramFiles(x86)}\NSIS\makensis.exe", "$env:ProgramFiles\NSIS\makensis.exe")
+   $NsisPath = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+  }
+ }
+ if (-not $NsisPath -or -not (Test-Path -LiteralPath $NsisPath)) { throw 'NSIS 3 not found; supply -NsisPath' }
+ Invoke-Checked $NsisPath @('/INPUTCHARSET','UTF8','/V2','packaging/windows/installer.nsi')
+ $setupFile = Join-Path $buildRoot 'release\My-Gateway-Setup-0.4.2-win-x64.exe'
+ $hash = Get-FileHash -LiteralPath $setupFile -Algorithm SHA256
+ "$($hash.Hash.ToLower())  $([IO.Path]::GetFileName($setupFile))" | Set-Content -Encoding ascii release\SHA256SUMS.txt
+}
+Write-Output "Built: $buildRoot\build\bin\MyGateway.exe"
