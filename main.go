@@ -27,7 +27,7 @@ var appIcon []byte
 
 //go:embed frontend/public/assets/tray.ico
 var trayIcon []byte
-var version = "0.4.2"
+var version = "0.4.3"
 
 func main() {
 	if slices.Contains(os.Args, "--version") {

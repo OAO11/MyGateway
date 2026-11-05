@@ -5,9 +5,9 @@ Unicode true
 !include "x64.nsh"
 !include "..\..\build\cache\webview2-payload.nsh"
 !ifndef VERSION
- !define VERSION "0.4.2"
+ !define VERSION "0.4.3"
 !endif
-!define PRODUCT "My Gateway (Go)"
+!define PRODUCT "My Gateway"
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MyGatewayGo"
 Name "${PRODUCT}"
 OutFile "..\..\release\My-Gateway-Setup-${VERSION}-win-x64.exe"
@@ -19,7 +19,7 @@ SetCompressor /SOLID lzma
 SetCompressorDictSize 32
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey /LANG=1033 "ProductName" "My Gateway Setup"
-VIAddVersionKey /LANG=1033 "FileDescription" "My Gateway Go and TypeScript Desktop Installer"
+VIAddVersionKey /LANG=1033 "FileDescription" "My Gateway Desktop Installer"
 VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}.0"
 VIAddVersionKey /LANG=1033 "ProductVersion" "${VERSION}"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "My Gateway contributors"
@@ -95,8 +95,14 @@ Section "My Gateway" Main
  WriteINIStr "$INSTDIR\mygateway-go.install" "Install" "Registered" "$RegisterMode"
  WriteUninstaller "$INSTDIR\Uninstall.exe"
  ${If} $RegisterMode == "1"
-  CreateShortcut "$SMPROGRAMS\My Gateway (Go).lnk" "$INSTDIR\MyGateway.exe"
-  CreateShortcut "$DESKTOP\My Gateway (Go).lnk" "$INSTDIR\MyGateway.exe"
+  ; Remove the previous display name only when upgrading this registered install.
+  ReadRegStr $0 HKCU "${REGKEY}" "InstallLocation"
+  ${If} $0 == "$INSTDIR"
+   Delete "$SMPROGRAMS\My Gateway (Go).lnk"
+   Delete "$DESKTOP\My Gateway (Go).lnk"
+  ${EndIf}
+  CreateShortcut "$SMPROGRAMS\${PRODUCT}.lnk" "$INSTDIR\MyGateway.exe"
+  CreateShortcut "$DESKTOP\${PRODUCT}.lnk" "$INSTDIR\MyGateway.exe"
   WriteRegStr HKCU "${REGKEY}" "DisplayName" "${PRODUCT}"
   WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${REGKEY}" "Publisher" "My Gateway"
@@ -136,8 +142,8 @@ Section "Uninstall"
  ${If} $RegisterMode == "1"
   ReadRegStr $0 HKCU "${REGKEY}" "InstallLocation"
   ${If} $0 == "$INSTDIR"
-   Delete "$SMPROGRAMS\My Gateway (Go).lnk"
-   Delete "$DESKTOP\My Gateway (Go).lnk"
+   Delete "$SMPROGRAMS\${PRODUCT}.lnk"
+   Delete "$DESKTOP\${PRODUCT}.lnk"
    DeleteRegKey HKCU "${REGKEY}"
    ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "MyGatewayGo"
    ${If} $0 == '$\"$INSTDIR\MyGateway.exe$\" --hidden'
