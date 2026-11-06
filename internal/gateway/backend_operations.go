@@ -82,36 +82,11 @@ func (b *Backend) setClient(input M) error {
 		return nil
 	})
 }
-func clientVersionProblem(id string, info M) error {
+
+// Client versions are informational; any detected installation can sync its configuration.
+func clientVersionProblem(_ string, info M) error {
 	if info["installed"] != true {
 		return errors.New("未检测到客户端，请先安装并重新检测")
-	}
-	if str(info["error"]) != "" {
-		return errors.New(str(info["error"]))
-	}
-	version := str(info["version"])
-	if !validVersion.MatchString(version) || strings.Contains(version, "-") {
-		return errors.New("无法确认客户端稳定版本，未写入配置")
-	}
-	var major, minor, patch int
-	fmt.Sscanf(version, "%d.%d.%d", &major, &minor, &patch)
-	switch id {
-	case "codex":
-		if major != 0 || !slices.Contains([]int{164, 166}, minor) {
-			return errors.New("Codex 目录目前已验证 0.164.x 和 0.166.x；其他版本请等待适配")
-		}
-	case "claude":
-		if compareVersions(version, "2.1.288") < 0 {
-			return errors.New("逐模型自动压缩配置需要 Claude Code 2.1.288 或以上版本")
-		}
-	case "opencode":
-		if compareVersions(version, "1.19.4") < 0 {
-			return errors.New("自动压缩需要 OpenCode 1.19.4 或以上版本")
-		}
-	case "pi":
-		if compareVersions(version, "1.4.0") < 0 {
-			return errors.New("Pi 逐模型自动压缩配置需要 1.4.0 或以上版本")
-		}
 	}
 	return nil
 }

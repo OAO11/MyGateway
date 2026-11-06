@@ -40,8 +40,8 @@ export function clientReadiness(state,client){
  }
  if(state.runtime?.running===false)return blocked('gateway_stopped','模型和供应商已选好，请先启动本地网关再同步。','start-gateway');
  const info=state.clientsDetected?.[client];
- if(!info)return blocked('detecting',`正在检测 ${name} 版本，请稍候。`);
+ if(!info)return blocked('detecting',`正在检测 ${name} 安装状态，请稍候。`);
  const versionProblem=clientVersionProblem(client,info);
- if(versionProblem)return blocked(!info.installed?'client_missing':'version_unsupported',versionProblem,'refresh-clients');
+ if(versionProblem)return blocked('client_missing',versionProblem,'refresh-clients');
  return {...base,canSync:true,reason:'ready',message:`${name} 已就绪，已配置 ${routeCount} 个模型；请在客户端页保存并同步，之后重启客户端。`};
 }
