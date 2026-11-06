@@ -7,7 +7,7 @@ import {availableModelsFor, routeId, routesFor} from '../core/routing.ts';
 export function createClientRoutingView({getState, esc, icon}) {
  const selects = createHistorySelects();
  const drafts = new Map(), views = new Map(), scrolls = new Map();
- let focus = null, contentScroll = 0;
+ let focus = null, activeElement = null, contentScroll = 0;
  const get = client => {
   if (!drafts.has(client)) {
    const value = structuredClone(getState().clients[client]);
@@ -69,6 +69,7 @@ export function createClientRoutingView({getState, esc, icon}) {
   if (document.body.dataset.page !== 'clients') return;
   contentScroll = query('#content')?.scrollTop || 0;
   const input = document.activeElement as HTMLInputElement;
+  activeElement = input?.matches?.('input[type=checkbox][data-route-model], input[type=checkbox][data-supplier]') ? {provider: input.dataset.provider || input.dataset.supplier || '', route: input.dataset.routeModel || ''} : null;
   if (input?.dataset.clientRoutingSearch) focus = {client: input.dataset.clientRoutingSearch, start: input.selectionStart, end: input.selectionEnd};
   for (const element of queryAll('[data-client-routing-scroll]')) scrolls.set(element.dataset.clientRoutingScroll, element.scrollTop);
  }
@@ -84,6 +85,15 @@ export function createClientRoutingView({getState, esc, icon}) {
   }
   const content = query('#content');
   if (content) content.scrollTop = contentScroll;
+  const restoreScroll = () => {
+   for (const element of queryAll('[data-client-routing-scroll]')) element.scrollTop = scrolls.get(element.dataset.clientRoutingScroll) || 0;
+   if (content) content.scrollTop = contentScroll;
+   if (activeElement) {
+    const checkbox = query(`input[data-route-model=\"${CSS.escape(activeElement.route)}\"]`) || query(`input[data-supplier=\"${CSS.escape(activeElement.provider)}\"]`);
+    (checkbox as HTMLElement)?.focus?.({preventScroll:true});
+   }
+  };
+  requestAnimationFrame(restoreScroll);
  }
  function change(target) {
   const client = target.dataset.client;

@@ -27,7 +27,7 @@ var appIcon []byte
 
 //go:embed frontend/public/assets/tray.ico
 var trayIcon []byte
-var version = "0.4.7"
+var version = "0.4.8"
 
 func main() {
 	if slices.Contains(os.Args, "--version") {
@@ -57,7 +57,7 @@ func main() {
 	logger := slog.New(slog.NewTextHandler(logFile, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	hash := sha256.Sum256([]byte(strings.ToLower(dataDir)))
 	encryptionKey := sha256.Sum256([]byte("MyGateway.Wails.SingleInstance.v1"))
-	service := desktop.NewService(dataDir, testing)
+	service := desktop.NewService(dataDir, testing, version)
 	var window *application.WebviewWindow
 	show := func() {
 		if window != nil {

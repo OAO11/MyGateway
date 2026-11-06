@@ -21,15 +21,20 @@ type DesktopHooks struct {
 	OpenPath        func(string) error
 	Clipboard       func(string) error
 	Autostart       func(bool) error
+	InstallUpdate   func(string) error
 }
 type BackendOptions struct {
 	DataDir, Home              string
+	AppVersion                 string
+	UpdateSupported            bool
 	Env                        func(string) string
 	Codec                      Codec
 	Hooks                      DesktopHooks
 	SkipDetection, SkipGateway bool
 }
 type Backend struct {
+	Network   *Network
+	Updates   *AppUpdater
 	Store     *Store
 	Usage     *UsageDB
 	Gateway   *Gateway
@@ -107,16 +112,20 @@ func OpenBackend(parent context.Context, options BackendOptions) (result *Backen
 	if err != nil {
 		return nil, err
 	}
+	b.Network = NewNetwork(b.Store)
 	b.Syncer = NewConfigSync(options.DataDir, ResolveClientPaths(b.home, env), codec)
 	b.Clients = NewClientManager(options.DataDir)
 	b.Clients.OnChange = b.emit
+	b.Clients.HTTP = b.Network.Client(20 * time.Second)
 	b.Sessions = NewSessionManager(ctx, ResolveSessionPaths(b.home, env))
 	b.Sessions.OnChange = b.emit
 	b.Scripts = NewScriptRuntime(ctx, b.Store, b.Registry, b.Logs)
 	b.Scripts.OnChange = b.emit
+	b.Scripts.HTTP = b.Network.Client(0)
 	b.Gateway = NewGateway(b.Store, b.Usage)
 	b.Gateway.Scripts = b.Scripts
 	b.Gateway.OnChange = b.emit
+	b.Gateway.client = b.Network.Client(0)
 	b.Prompts = &Prompts{OnChange: options.Hooks.Prompt}
 	if !options.SkipGateway {
 		if e := b.Gateway.Start(b.Store.Snapshot().Port); e != nil {
@@ -124,6 +133,10 @@ func OpenBackend(parent context.Context, options BackendOptions) (result *Backen
 		} else if e = b.Scripts.Reconcile(true); e != nil {
 			b.lastError = e.Error()
 		}
+	}
+	b.Updates = NewAppUpdater(ctx, b.Store, b.Network, options.AppVersion, options.UpdateSupported, b.hooks.InstallUpdate, b.emit)
+	if !options.SkipDetection {
+		b.Updates.Start()
 	}
 	b.readyMS = time.Since(b.started).Milliseconds()
 	if !options.SkipDetection {
@@ -181,6 +194,12 @@ func (b *Backend) Close() error {
 		errs = append(errs, b.Scripts.Close())
 	}
 	b.tasks.Wait()
+	if b.Updates != nil {
+		b.Updates.Wait()
+	}
+	if b.Network != nil {
+		b.Network.CloseIdleConnections()
+	}
 	if b.Logs != nil {
 		errs = append(errs, b.Logs.Close())
 	}
@@ -208,6 +227,7 @@ func (b *Backend) Snapshot() (M, error) {
 	b.mu.RUnlock()
 	dataDir := b.Store.Dir
 	session := b.Sessions.Snapshot()
+	m["appUpdate"] = b.Updates.Snapshot()
 	m["providerChecks"] = checks
 	m["clientsDetected"] = detected
 	m["clientUpdates"] = updates
@@ -317,7 +337,11 @@ func (b *Backend) Invoke(ctx context.Context, method string, payload any) (any, 
 		if b.hooks.ChooseDirectory == nil {
 			return nil, errors.New("原生目录选择不可用")
 		}
-		dir, e := b.hooks.ChooseDirectory(str(input["directory"]))
+		directory, e := safeLocalPath(str(input["directory"]), false)
+		if e != nil {
+			return nil, e
+		}
+		dir, e := b.hooks.ChooseDirectory(directory)
 		if e != nil {
 			return nil, e
 		}
@@ -341,6 +365,35 @@ func (b *Backend) Invoke(ctx context.Context, method string, payload any) (any, 
 		e := b.Store.Update(func(s *State) error { s.MenuOrder = order; return nil })
 		b.emit()
 		return M{"saved": e == nil}, e
+	case "saveNetworkSettings":
+		var settings NetworkSettings
+		if e := decode(payload, &settings); e != nil {
+			return nil, e
+		}
+		normalized, e := normalizeNetwork(settings)
+		if e != nil {
+			return nil, e
+		}
+		e = b.Store.Update(func(s *State) error { s.Network = normalized; return nil })
+		if e == nil {
+			b.Network.CloseIdleConnections()
+			b.emit()
+		}
+		return M{"saved": e == nil}, e
+	case "saveAppUpdateSettings":
+		e := b.Updates.SaveSettings(input)
+		return M{"saved": e == nil}, e
+	case "checkAppUpdate":
+		return M{"started": b.Updates.Check()}, nil
+	case "dismissAppUpdate":
+		e := b.Updates.Dismiss()
+		return M{"saved": e == nil}, e
+	case "installAppUpdate":
+		if b.Prompts.View() != nil {
+			return nil, errors.New("请先完成当前弹窗中的操作")
+		}
+		e := b.Updates.Install()
+		return M{"started": e == nil}, e
 	case "saveGatewayPort":
 		return b.savePort(ctx, payload)
 	case "saveProvider":
@@ -376,7 +429,7 @@ func (b *Backend) Invoke(ctx context.Context, method string, payload any) (any, 
 		if key == "" {
 			return nil, errors.New("请先输入 API Key")
 		}
-		items, e := Discover(ctx, p, key)
+		items, e := Discover(ctx, p, key, b.Network.Client(20*time.Second))
 		if e != nil {
 			return nil, e
 		}

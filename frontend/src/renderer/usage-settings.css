@@ -201,3 +201,19 @@ body[data-page='settings'] .settings-row .storage-path { overflow-wrap: anywhere
  body[data-page='usage'] .usage-footnote small { display: none; }
  body[data-page='usage'] .usage-metrics > div { min-height: 94px; }
 }
+
+body[data-page='settings'] .settings-control-stack { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 9px; min-width: min(100%, 360px); }
+body[data-page='settings'] .settings-text-input, body[data-page='settings'] .settings-select { min-width: 220px; height: 36px; padding: 8px 11px; border: 1px solid #dce5f7; border-radius: 9px; background: #fff; color: #526b98; font: inherit; font-size: 12px; outline: none; }
+body[data-page='settings'] .settings-select { min-width: 160px; cursor: pointer; }
+body[data-page='settings'] .settings-text-input:focus, body[data-page='settings'] .settings-select:focus { border-color: #88a9f5; box-shadow: 0 0 0 3px #eaf0ff; }
+body[data-page='settings'] .settings-text-input:disabled { color: #a7b4ca; background: #f5f7fb; cursor: not-allowed; }
+body[data-page='settings'] .settings-inline-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+body[data-page='settings'] .update-status-row p { max-width: 720px; }
+#app-update-notice { margin: 0 0 10px; }
+.app-update-notice { padding: 12px 11px; border: 1px solid #cfdcff; border-radius: 13px; background: linear-gradient(135deg,#f3f7ff,#eaf1ff); box-shadow: 0 8px 20px #527bd51a; }
+.app-update-notice-title { color: #315fca; font-size: 11px; font-weight: 700; line-height: 1.5; }
+.app-update-notice-text { margin-top: 3px; color: #7890ba; font-size: 10px; line-height: 1.5; }
+.app-update-notice-actions { display: flex; align-items: center; gap: 7px; margin-top: 8px; }
+.app-update-notice .button.small { min-height: 28px; padding: 5px 8px; font-size: 10px; }
+.app-update-notice .text-button { padding: 3px 0; color: #7690bf; font-size: 10px; }
+@media(max-width: 780px) { body[data-page='settings'] .settings-control-stack { justify-content: flex-start; min-width: 100%; } body[data-page='settings'] .settings-text-input, body[data-page='settings'] .settings-select { flex: 1 1 220px; min-width: 0; } }

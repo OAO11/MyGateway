@@ -246,7 +246,7 @@ func (b *Backend) checkProviders(ctx context.Context, ids []string) ([]M, error)
 			key, e := b.Store.Secret(p)
 			var items []any
 			if e == nil {
-				items, e = Discover(timeout, p, key)
+				items, e = Discover(timeout, p, key, b.Network.Client(20*time.Second))
 			}
 			result := M{"id": p.ID, "providerId": p.ID, "status": "success", "latencyMs": time.Since(started).Milliseconds(), "checkedAt": Now(), "httpStatus": 200, "modelCount": len(items), "error": nil}
 			if e != nil {

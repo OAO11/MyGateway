@@ -39,7 +39,7 @@ type Gateway struct {
 }
 
 func NewGateway(store *Store, usage *UsageDB) *Gateway {
-	return &Gateway{store: store, usage: usage, client: &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{Timeout: 20 * time.Second, KeepAlive: 30 * time.Second}).DialContext, ResponseHeaderTimeout: 5 * time.Minute, TLSHandshakeTimeout: 20 * time.Second, IdleConnTimeout: 90 * time.Second, MaxIdleConns: 100, DisableCompression: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	return &Gateway{store: store, usage: usage, client: NewNetwork(store).Client(0)}
 }
 func (g *Gateway) Running() bool { g.mu.Lock(); defer g.mu.Unlock(); return g.server != nil }
 func (g *Gateway) Start(port int) error {
@@ -405,7 +405,7 @@ func ReasoningFromRequest(body M, protocol string) any {
 	}
 	return nil
 }
-func Discover(ctx context.Context, p Provider, key string) ([]any, error) {
+func Discover(ctx context.Context, p Provider, key string, clients ...*http.Client) ([]any, error) {
 	req, e := http.NewRequestWithContext(ctx, "GET", UpstreamURL(p.BaseURL, "models"), nil)
 	if e != nil {
 		return nil, e
@@ -413,9 +413,13 @@ func Discover(ctx context.Context, p Provider, key string) ([]any, error) {
 	req.Header = AuthHeaders(p, key)
 	req.Header.Set("anthropic-version", "2023-06-01")
 	client := http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if len(clients) > 0 && clients[0] != nil {
+		client = *clients[0]
+		client.Timeout = 20 * time.Second
+	}
 	res, e := client.Do(req)
 	if e != nil {
-		return nil, errors.New("无法连接上游，请检查地址、网络与 Key")
+		return nil, fmt.Errorf("无法连接上游，请检查代理或网络：%s", SanitizeError(e.Error(), key))
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {

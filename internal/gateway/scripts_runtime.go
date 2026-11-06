@@ -60,7 +60,7 @@ type ScriptRuntime struct {
 }
 
 func NewScriptRuntime(ctx context.Context, store *Store, registry *ScriptRegistry, logs *ScriptLogs) *ScriptRuntime {
-	return &ScriptRuntime{store: store, registry: registry, logs: logs, ctx: ctx, instances: map[string]*scriptInstance{}, paused: map[string]bool{}, HTTP: &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{Timeout: 20 * time.Second}).DialContext, ResponseHeaderTimeout: 5 * time.Minute, TLSHandshakeTimeout: 20 * time.Second, DisableCompression: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	return &ScriptRuntime{store: store, registry: registry, logs: logs, ctx: ctx, instances: map[string]*scriptInstance{}, paused: map[string]bool{}, HTTP: NewNetwork(store).Client(0)}
 }
 func (r *ScriptRuntime) emit() {
 	if r.OnChange != nil {

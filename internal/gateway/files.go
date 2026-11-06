@@ -6,9 +6,39 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 )
 
+// cleanLocalPathInput removes formatting marks that can be introduced when a
+// Windows path is copied from a rich-text source.  They are invisible in the
+// UI but make filepath.IsAbs fail for an otherwise valid path, for example
+// "\u202aD:\\Scripts\\strip-proxy.js".
+func cleanLocalPathInput(raw string) string {
+	return strings.TrimFunc(strings.TrimSpace(raw), func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.Is(unicode.Bidi_Control, r) || r == '\ufeff'
+	})
+}
+
+func normalizedFileExtensions(extensions []string) []string {
+	result := make([]string, 0, len(extensions))
+	seen := map[string]bool{}
+	for _, extension := range extensions {
+		extension = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(extension), "."))
+		if extension != "" && !seen[extension] {
+			seen[extension] = true
+			result = append(result, extension)
+		}
+	}
+	return result
+}
+
+func fileExtensionAllowed(path string, extensions []string) bool {
+	extension := strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))
+	return extension != "" && slices.Contains(normalizedFileExtensions(extensions), extension)
+}
+
 func safeLocalPath(path string, allowMissing bool) (string, error) {
+	path = cleanLocalPathInput(path)
 	if !filepath.IsAbs(path) || strings.ContainsAny(path, "\x00\r\n") {
 		return "", errors.New("请输入完整本地路径")
 	}
@@ -46,7 +76,7 @@ func BrowseFiles(input M, extensions []string) (M, error) {
 		if entry.Type()&os.ModeSymlink != 0 || !strings.Contains(strings.ToLower(entry.Name()), needle) {
 			continue
 		}
-		if !entry.IsDir() && !slices.Contains(extensions, strings.ToLower(strings.TrimPrefix(filepath.Ext(entry.Name()), "."))) {
+		if !entry.IsDir() && !fileExtensionAllowed(entry.Name(), extensions) {
 			continue
 		}
 		if !entry.IsDir() && !entry.Type().IsRegular() {
@@ -80,8 +110,9 @@ func SelectFile(mode string, extensions []string, maxBytes int, value any) (File
 	if e != nil {
 		return FileSelection{}, e
 	}
-	if !slices.Contains(extensions, strings.ToLower(strings.TrimPrefix(filepath.Ext(file), "."))) {
-		return FileSelection{}, errors.New("文件类型必须为 " + strings.Join(extensions, " / "))
+	allowed := normalizedFileExtensions(extensions)
+	if !fileExtensionAllowed(file, allowed) {
+		return FileSelection{}, errors.New("文件类型必须为 " + strings.Join(allowed, " / "))
 	}
 	parent, e := os.Stat(filepath.Dir(file))
 	if e != nil || !parent.IsDir() {

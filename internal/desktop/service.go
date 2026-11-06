@@ -5,7 +5,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"mygateway/internal/gateway"
@@ -18,12 +20,17 @@ type Service struct {
 	window   *application.WebviewWindow
 	dataDir  string
 	testing  bool
+	version  string
 	ready    chan struct{}
 	startErr error
 }
 
-func NewService(dataDir string, testing bool) *Service {
-	return &Service{dataDir: dataDir, testing: testing, ready: make(chan struct{})}
+func NewService(dataDir string, testing bool, version ...string) *Service {
+	appVersion := ""
+	if len(version) > 0 {
+		appVersion = version[0]
+	}
+	return &Service{dataDir: dataDir, testing: testing, version: appVersion, ready: make(chan struct{})}
 }
 func Attach(s *Service, app *application.App, window *application.WebviewWindow) {
 	s.app = app
@@ -56,6 +63,44 @@ func (s *Service) ServiceStartup(ctx context.Context, options application.Servic
 			}
 			return nil
 		},
+		InstallUpdate: func(installer string) error {
+			if s.testing {
+				return errors.New("验证模式不启动更新安装包")
+			}
+			root, e := filepath.Abs(filepath.Join(s.dataDir, "temp", "updates"))
+			if e != nil {
+				return e
+			}
+			candidate, e := filepath.Abs(installer)
+			if e != nil {
+				return e
+			}
+			rel, e := filepath.Rel(root, candidate)
+			if e != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+				return errors.New("更新文件不在应用数据目录中")
+			}
+			if info, e := os.Stat(candidate); e != nil || !info.Mode().IsRegular() {
+				return errors.New("更新安装包不存在")
+			}
+			executable, e := os.Executable()
+			if e != nil {
+				return e
+			}
+			installDir, e := filepath.Abs(filepath.Dir(executable))
+			if e != nil {
+				return e
+			}
+			if e = launchUpdateProcess(candidate, installDir); e != nil {
+				return e
+			}
+			go func() {
+				time.Sleep(650 * time.Millisecond)
+				if s.app != nil {
+					s.app.Quit()
+				}
+			}()
+			return nil
+		},
 		Autostart: func(enabled bool) error {
 			if s.testing {
 				return errors.New("验证模式不修改开机启动")
@@ -66,13 +111,22 @@ func (s *Service) ServiceStartup(ctx context.Context, options application.Servic
 			return s.app.Autostart.Disable()
 		},
 	}
-	b, e := gateway.OpenBackend(ctx, gateway.BackendOptions{DataDir: s.dataDir, Home: home, Env: env, Hooks: hooks, SkipDetection: s.testing, SkipGateway: s.testing})
+	b, e := gateway.OpenBackend(ctx, gateway.BackendOptions{DataDir: s.dataDir, Home: home, Env: env, Hooks: hooks, AppVersion: s.version, UpdateSupported: !s.testing && s.setupInstallDetected(), SkipDetection: s.testing, SkipGateway: s.testing})
 	s.mu.Lock()
 	s.backend = b
 	s.startErr = e
 	s.mu.Unlock()
 	close(s.ready)
 	return e
+}
+func (s *Service) setupInstallDetected() bool {
+	executable, e := os.Executable()
+	if e != nil {
+		return false
+	}
+	marker := filepath.Join(filepath.Dir(executable), "mygateway-go.install")
+	info, e := os.Stat(marker)
+	return e == nil && info.Mode().IsRegular()
 }
 func (s *Service) ServiceShutdown() error {
 	s.mu.RLock()

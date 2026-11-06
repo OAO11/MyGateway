@@ -67,7 +67,13 @@ type Client struct {
 	ModelIDs         []string `json:"modelIds"`
 	DefaultModel     string   `json:"defaultModel"`
 }
+type UpdateSettings struct {
+	TokenCipher      string `json:"tokenCipher,omitempty"`
+	DismissedVersion string `json:"dismissedVersion"`
+}
 type State struct {
+	Network       NetworkSettings   `json:"network"`
+	AppUpdates    UpdateSettings    `json:"appUpdates"`
 	Version       int               `json:"version"`
 	Port          int               `json:"port"`
 	GatewayToken  string            `json:"gatewayToken"`
@@ -155,7 +161,7 @@ func DefaultState() State {
 		}
 		clients[id] = Client{Mode: mode, ProviderIDs: []string{}, ModelIDs: []string{}}
 	}
-	return State{Version: 2, Port: 17890, GatewayToken: ID(""), Providers: []Provider{}, Clients: clients, SyncStatus: map[string]M{}, MenuOrder: slices.Clone(DefaultMenu)}
+	return State{Version: 2, Port: 17890, GatewayToken: ID(""), Providers: []Provider{}, Clients: clients, SyncStatus: map[string]M{}, MenuOrder: slices.Clone(DefaultMenu), Network: NetworkSettings{Mode: "system"}, AppUpdates: UpdateSettings{}}
 }
 func ValidateURL(raw string) (string, error) {
 	u, e := url.Parse(strings.TrimSpace(raw))
@@ -251,6 +257,12 @@ func (s *Store) Snapshot() State { s.mu.RLock(); defer s.mu.RUnlock(); return co
 func (s *Store) Public() M {
 	m := mapOf(s.Snapshot())
 	delete(m, "gatewayToken")
+	updates := object(m["appUpdates"])
+	updates["hasToken"] = str(updates["tokenCipher"]) != ""
+	delete(updates, "tokenCipher")
+	if object(m["network"])["mode"] == "" {
+		object(m["network"])["mode"] = "system"
+	}
 	for _, raw := range m["providers"].([]any) {
 		p := object(raw)
 		p["hasKey"] = str(p["secret"]) != ""
