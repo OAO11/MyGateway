@@ -5,7 +5,7 @@ Unicode true
 !include "x64.nsh"
 !include "..\..\build\cache\webview2-payload.nsh"
 !ifndef VERSION
- !define VERSION "0.4.4"
+ !define VERSION "0.4.5"
 !endif
 !define PRODUCT "My Gateway"
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MyGatewayGo"
@@ -31,6 +31,7 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "My Gateway contributors"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "..\..\LICENSE"
 !define MUI_DIRECTORYPAGE_TEXT_TOP "程序、运行库、SQLite 数据库和缓存将保存在此目录。请选择有写入权限的目录，例如 D:\Apps\MyGateway。卸载将永久删除此目录内的全部程序和数据。"
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE ValidateInstallDirectory
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -96,7 +97,9 @@ Function .onInit
  ${EndIf}
 FunctionEnd
 
-Function .onVerifyInstDir
+; Directory changes and the Browse dialog must never show validation messages.
+; Validate only when leaving this page or starting a silent installation.
+Function ValidateInstallDirectory
  !insertmacro CheckInstallDirectory unsafe_directory
  IfFileExists "$INSTDIR\mygateway-go.install" existing_install
  ; New installs must not mix application files into an existing directory.
@@ -105,7 +108,7 @@ Function .onVerifyInstDir
   ${If} $2 != "."
   ${AndIf} $2 != ".."
    FindClose $1
-   Goto unsafe_directory
+   Goto nonempty_directory
   ${EndIf}
   FindNext $1 $2
  ${Loop}
@@ -121,15 +124,20 @@ Function .onVerifyInstDir
   Goto unsafe_directory
  ${EndIf}
  Goto directory_ok
+ nonempty_directory:
+ MessageBox MB_ICONSTOP "所选文件夹中已有其他文件：$\r$\n$INSTDIR$\r$\n$\r$\n请在该位置新建 MyGateway 文件夹后安装。升级时请选择原安装目录。" /SD IDOK
+ SetErrorLevel 2
+ Abort
  unsafe_directory:
- MessageBox MB_ICONSTOP "请选择空的独立目录，或此 My Gateway 已有的安装目录。不能安装到系统目录、用户目录或目录链接。" /SD IDOK
+ MessageBox MB_ICONSTOP "无法安装到此位置：$\r$\n$INSTDIR$\r$\n$\r$\n请选择独立的 MyGateway 文件夹，例如 D:\Apps\MyGateway。" /SD IDOK
  SetErrorLevel 2
  Abort
  directory_ok:
+ SetErrorLevel 0
 FunctionEnd
 
 Section "My Gateway" Main
- Call .onVerifyInstDir
+ Call ValidateInstallDirectory
  SetShellVarContext current
  SetRegView 64
  StrCpy $RegisterMode "1"

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing version tag, for example v0.4.4'
+        description: 'Existing version tag, for example v0.4.5'
         required: true
         type: string
 
@@ -74,6 +74,11 @@ jobs:
             $path = Join-Path build/bin/runtime/webview2 $file.Path
             if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $file.SHA256) { throw "WebView2 payload differs: $($file.Path)" }
           }
+      - name: Verify interactive installation directory selection
+        timeout-minutes: 5
+        run: |
+          $version = (Get-Content frontend/package.json -Raw | ConvertFrom-Json).version
+          ./scripts/verify-installer-directory.ps1 -SetupPath "release/My-Gateway-Setup-$version-win-x64.exe"
       - name: Verify installation, upgrade and complete uninstall
         timeout-minutes: 10
         run: |
@@ -168,6 +173,7 @@ jobs:
             '',
             '- Manage providers, models, client routing, request logs, usage and scripts.',
             '- SQLite data, encrypted API keys, cache and bundled runtimes stay in the chosen installation directory.',
+            '- Browse and edit the installation directory without error popups; final directory checks run when Install is clicked.',
             '- Desktop and Start Menu shortcuts are named My Gateway, without the previous (Go) suffix.',
             '- Upgrading in the existing installation directory removes the legacy My Gateway (Go) shortcuts.',
             '- Uninstallation permanently removes the installation directory, all application data, shortcuts and autostart registration.'
