@@ -8,6 +8,7 @@ import {createClientApplicationsView}from'./client-applications-view.ts';
 import{createModelPlazaView}from'./model-plaza-view.ts';
 import{createSettingsView}from'./settings-view.ts';import{createProvidersView}from'./providers-view.ts';import{normalizeMenuOrder}from'../core/preferences.ts';
 import {CLIENT_LABELS,visibleClientIds}from'../core/client-registry.ts';
+import {mountProviderSorting} from './provider-sorting.ts';
 import{createGlobalLogsView}from'./global-logs-view.ts';
 import {createClientRoutingView}from'./client-routing-view.ts';
 import {mountActionConfirmation}from'./action-confirmation.ts';
@@ -77,6 +78,7 @@ function clientLogo(c){return `<span class="client-logo ${c}">${clientIcon(c)}</
 function empty(title,desc,button=false){return `<div class="empty"><div class="empty-art"><img src="/assets/ui/provider-empty.png" alt=""></div><h3>${title}</h3><p>${desc}</p>${button?`<button class="button secondary" data-action="add">${icon('plus')}添加第一个供应商</button>`:''}</div>`;}
 function heading(title,desc,buttons=''){return `<div class="page-heading">${title==='客户端'?`<span class="heading-emblem">${icon('plug')}</span>`:''}<div><h1>${title}</h1><p>${desc}</p></div><div class="heading-actions">${buttons}</div></div>`;}
 const providersView=createProvidersView({getState:()=>state,esc,icon,heading,empty});
+const providerSorting=mountProviderSorting({root:query('#content'),getOrder:()=>state.providers.map(provider=>provider.id),save:order=>api('saveProviderOrder',order),onSaved:()=>toast('供应商顺序已保存'),onError:error=>toast(error.message,true),onSettled:()=>refresh(),onCancel:()=>render()});
 const providerTable=providers=>providersView.table(providers);
 const overviewView=createOverviewView({getState:()=>state,esc,icon,clientLogo,syncBadge,providerTable});
 function overview(){return overviewView.render();}
@@ -95,7 +97,7 @@ function renderUpdateNotice(){
  slot.innerHTML='<div class="app-update-notice"><div class="app-update-notice-title">发现新版本 v'+esc(update.latestVersion)+'</div><div class="app-update-notice-text">可立即更新，现有数据会保留。</div><div class="app-update-notice-actions"><button type="button" class="button primary small" data-action="install-app-update">'+icon('download')+'立即更新</button><button type="button" class="text-button" data-action="dismiss-app-update">稍后更新</button></div></div>';
 }
 function render(){
- if(!state||confirmationUI.isOpen()||sessionsView.isDeleting())return;
+ if(!state||confirmationUI.isOpen()||sessionsView.isDeleting()||providerSorting.isActive())return;
  renderUpdateNotice();
  const navigation=query('.sidebar nav');for(const id of normalizeMenuOrder(state.menuOrder)){const item=query('.nav[data-page="'+id+'"]');if(item)navigation.append(item);}
  const gatewayAddress=query('#gateway-address');if(gatewayAddress)gatewayAddress.textContent='本地网关 · 127.0.0.1:'+state.runtime.port;
@@ -112,7 +114,7 @@ function render(){
 }
 async function refresh({live=false}={}){state=await api('snapshot');if(page==='sessions')await sessionsView.refresh();if(page==='usage')await usageView.refresh({live:true});if(page==='global-logs')await globalLogsView.refresh({live});if(page==='scripts')await scriptsView.refresh(state.providers,{live:true});// Keep the active port field intact while background snapshots update.
 if(!$('#provider-dialog').open&&!(page==='settings'&&['gateway-port','network-mode','network-proxy','github-update-token'].includes((document.activeElement as HTMLElement)?.id)))render();}
-function openProvider(id: string = undefined,client='codex',chooseModels=false){clientSetupTarget=chooseModels?client:null;draft=id?structuredClone(state.providers.find(p=>p.id===id)):{name:'',kind:'custom',baseUrl:'',authMode:'bearer',protocols:['responses','messages','chat'],models:[],enabled:true};draft.models=draft.models.map(prepareModelLimits);const f=$('#provider-form');providerSelects.capture({remove:true});f.reset();formField(f,"name").value=draft.name;formField(f,"baseUrl").value=draft.baseUrl;formField(f,"authMode").value=draft.authMode;for(const p of ['responses','messages','chat'])formField(f,p).checked=draft.protocols.includes(p);resetProviderKey();formField(f,"key").value='';formField(f,"key").placeholder=draft.hasKey?'已加密保存，留空不更换 Key':'sk-…（仅在本机加密保存）';$('#provider-title').textContent=id?'编辑供应商':'添加供应商';$('#form-error').textContent='';modelEditor.load();$('#provider-dialog').showModal();providerSelects.restore(f,'provider');hydrateIcons();if(chooseModels&&id)action(()=>modelEditor.openPicker());}
+function openProvider(id: string = undefined,client='codex',chooseModels=false){clientSetupTarget=chooseModels?client:null;draft=id?structuredClone(state.providers.find(p=>p.id===id)):{name:'',kind:'custom',baseUrl:'',authMode:'bearer',protocols:['responses','messages','chat'],models:[],enabled:true};draft.models=draft.models.map(prepareModelLimits);const f=$('#provider-form');providerSelects.reset();f.reset();formField(f,"name").value=draft.name;formField(f,"baseUrl").value=draft.baseUrl;formField(f,"authMode").value=draft.authMode;for(const p of ['responses','messages','chat'])formField(f,p).checked=draft.protocols.includes(p);resetProviderKey();formField(f,"key").value='';formField(f,"key").placeholder=draft.hasKey?'已加密保存，留空不更换 Key':'sk-…（仅在本机加密保存）';$('#provider-title').textContent=id?'编辑供应商':'添加供应商';$('#form-error').textContent='';modelEditor.load();$('#provider-dialog').showModal();providerSelects.restore(f,'provider');hydrateIcons();formField(f,'name').focus({preventScroll:true});f.querySelector<HTMLElement>('.dialog-scroll').scrollTo({top:0,left:0,behavior:'instant'});$('#provider-dialog').scrollTop=0;if(chooseModels&&id)action(()=>modelEditor.openPicker());}
 function resetProviderKey(){const input=query('#provider-api-key');input.type='password';input.value='';const button=query('#provider-key-toggle');button.setAttribute('aria-pressed','false');button.setAttribute('aria-label','显示 API Key');button.title='显示 API Key';button.innerHTML=icon('eye');}
 $('#provider-dialog').addEventListener('close',resetProviderKey);
 query('#provider-key-toggle').addEventListener('click',()=>action(async()=>{

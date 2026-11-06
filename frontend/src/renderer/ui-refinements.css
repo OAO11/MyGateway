@@ -219,6 +219,8 @@ body[data-page='global-logs'] .global-log-pagination { flex: 0 0 auto; }
 /* Keep the native window title bar as the only title strip. */
 body { padding-top:0; }
 .provider-key-field { position:relative; display:block; }
+#provider-api-key::-ms-reveal,
+#provider-api-key::-ms-clear { display: none; }
 #provider-api-key { width:100%; padding-right:45px; }
 .provider-key-toggle { position:absolute; right:6px; top:50%; transform:translateY(-50%); display:grid; place-items:center; width:32px; height:32px; border:0; border-radius:8px; background:transparent; color:#7890b6; cursor:pointer; }
 .provider-key-toggle:hover,.provider-key-toggle[aria-pressed='true'] { color:#376bfa; background:#edf3ff; }

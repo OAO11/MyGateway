@@ -9,6 +9,7 @@ function Invoke-Checked([string]$Executable,[string[]]$Arguments) {
 New-Item -ItemType Directory -Force build\bin\runtime,build\cache,release | Out-Null
 Invoke-Checked 'npm.cmd' @('ci','--prefix','frontend','--no-audit','--no-fund')
 Invoke-Checked 'npm.cmd' @('run','build','--prefix','frontend')
+Invoke-Checked 'go' @('test','./...')
 Invoke-Checked 'go' @('vet','./...')
 $wailsCommand = Get-Command wails3 -ErrorAction SilentlyContinue
 $wailsPath = if ($wailsCommand) { $wailsCommand.Source } else { Join-Path ((& go env GOPATH).Trim()) 'bin\wails3.exe' }
@@ -30,7 +31,7 @@ Copy-Item -LiteralPath LICENSE,README.md -Destination build\bin
 & (Join-Path $PSScriptRoot 'prepare-webview2.ps1')
 Invoke-Checked 'node' @('scripts/third-party-notices.mjs')
 $exeInfo = (Get-Item -LiteralPath build\bin\MyGateway.exe).VersionInfo
-if ($exeInfo.FileVersion -ne '0.4.8.0') { throw 'EXE version resource verification failed' }
+if ($exeInfo.FileVersion -ne '0.4.9.0') { throw 'EXE version resource verification failed' }
 if ($Setup) {
  if (-not $NsisPath) {
   $nsisCommand = Get-Command makensis -ErrorAction SilentlyContinue
@@ -42,7 +43,7 @@ if ($Setup) {
  }
  if (-not $NsisPath -or -not (Test-Path -LiteralPath $NsisPath)) { throw 'NSIS 3 not found; supply -NsisPath' }
  Invoke-Checked $NsisPath @('/INPUTCHARSET','UTF8','/V2','packaging/windows/installer.nsi')
- $setupFile = Join-Path $buildRoot 'release\My-Gateway-Setup-0.4.8-win-x64.exe'
+ $setupFile = Join-Path $buildRoot 'release\My-Gateway-Setup-0.4.9-win-x64.exe'
  $hash = Get-FileHash -LiteralPath $setupFile -Algorithm SHA256
  "$($hash.Hash.ToLower())  $([IO.Path]::GetFileName($setupFile))" | Set-Content -Encoding ascii release\SHA256SUMS.txt
 }

@@ -68,6 +68,7 @@ export function mountSelect(select) {
 export function createHistorySelects(){
  let controls=[],saved=[],mountedContext='',savedContext='';
  return{
+  reset(){controls.forEach(control=>control.destroy(true));controls=[];saved=[];mountedContext="";savedContext="";},
   capture({remove=false}={}){if(!controls.length)return;saved=controls.map(control=>control.capture());savedContext=mountedContext;controls.forEach(control=>control.destroy(remove));controls=[];},
   restore(root,context){
    mountedContext=context;

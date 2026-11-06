@@ -222,7 +222,7 @@ body[data-page='providers'] .provider-table .provider-url code { font-size: 12px
 #provider-form input[name='key'] { padding-left: 55px; background-position: 16px center; background-size: 20px; }
 #provider-form label select[name='authMode'] { padding-left: 48px; background: #fcfdff url('/assets/ui/field-shield.svg') 15px center / 20px no-repeat; font-size: 14px; }
 #provider-form label small { display: block; margin-top: 7px; color: #8798c0; font-size: 12px; line-height: 1.65; }
-#provider-form .key-grid { grid-template-columns: 1.5fr 1fr; gap: 28px; margin: 22px 0 25px; }
+#provider-form .key-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; margin: 22px 0 25px; }
 #provider-form .key-grid label { color: #243b69; font-size: 15px; }
 #provider-form .protocols { gap: 13px 27px; padding: 0 0 17px; border-color: #edf0fc; }
 #provider-form .protocols-title { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 15px; color: #283f6c; }
@@ -391,3 +391,14 @@ body[data-page='providers'] .provider-table .provider-url code { font-size: 12px
  #provider-form .model-editor-footer { flex-wrap: wrap; gap: 6px; }
  #provider-form .model-editor-footer .text-button { margin-left: auto; }
 }
+
+/* Drag handles stay separate from selection and action buttons. */
+.provider-drag { display: grid; place-items: center; flex: 0 0 24px; width: 24px; height: 32px; padding: 4px; border: 0; border-radius: 7px; background: transparent; color: #92a5c6; cursor: grab; user-select: none; }
+.provider-drag svg { width: 12px; height: 20px; pointer-events: none; }
+.provider-drag:hover, .provider-drag:focus-visible { color: #4b76d8; background: #edf3ff; }
+.provider-drag:focus-visible { outline: 2px solid #91b1f5; outline-offset: 2px; }
+.provider-drag:active { cursor: grabbing; }
+.provider-dragging { opacity: .45; }
+.provider-drop-before > td { box-shadow: inset 0 2px #7098ec; }
+.provider-drop-after > td { box-shadow: inset 0 -2px #7098ec; }
+.provider-records[aria-busy='true'] .provider-drag { opacity: .5; cursor: wait; pointer-events: none; }

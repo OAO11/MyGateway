@@ -396,6 +396,35 @@ func (b *Backend) Invoke(ctx context.Context, method string, payload any) (any, 
 		return M{"started": e == nil}, e
 	case "saveGatewayPort":
 		return b.savePort(ctx, payload)
+	case "saveProviderOrder":
+		var order []string
+		if e := decode(payload, &order); e != nil || order == nil {
+			return nil, errors.New("供应商顺序无效，请刷新列表后重试")
+		}
+		e := b.Store.Update(func(s *State) error {
+			if len(order) != len(s.Providers) {
+				return errors.New("供应商列表已变化，请刷新列表后重新排序")
+			}
+			byID := make(map[string]Provider, len(s.Providers))
+			for _, p := range s.Providers {
+				byID[p.ID] = p
+			}
+			providers := make([]Provider, 0, len(order))
+			for _, id := range order {
+				p, ok := byID[id]
+				if !ok {
+					return errors.New("供应商顺序无效，请刷新列表后重试")
+				}
+				providers = append(providers, p)
+				delete(byID, id)
+			}
+			s.Providers = providers
+			return nil
+		})
+		if e == nil {
+			b.emit()
+		}
+		return M{"saved": e == nil}, e
 	case "saveProvider":
 		return b.saveProvider(input)
 	case "deleteProvider":
