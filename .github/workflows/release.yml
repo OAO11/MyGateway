@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing version tag, for example v0.4.6'
+        description: 'Existing version tag, for example v0.4.7'
         required: true
         type: string
 
@@ -171,9 +171,9 @@ jobs:
           $notes = @(
             'My Gateway is a Windows desktop AI gateway rebuilt with Go, TypeScript and Wails.',
             '',
-            '- Client configuration now has searchable supplier and model lists, selection counts, selected-only filtering and bulk selection.',
-            '- Direct-mode supplier checkboxes can be clicked again to clear the supplier and its models; selecting another supplier keeps the route exclusive.',
-            '- Unselected, selected and partially selected checkboxes have distinct visual states. Search focus and list scroll positions are preserved.',
+            '- Installed Codex, Claude Code, OpenCode and Pi clients can save model selections and synchronize configuration regardless of client version.',
+            '- Version whitelists, minimum versions, prerelease versions and failed or unknown version detection no longer block configuration synchronization.',
+            '- Model selections persist in SQLite; missing installations and actual configuration write failures continue to report their specific errors.',
             '- SQLite data, encrypted API keys, cache and bundled runtimes stay in the chosen installation directory.',
             '- Browse and edit the installation directory without error popups; final directory checks run when Install is clicked.',
             '- Desktop and Start Menu shortcuts are named My Gateway, without the previous (Go) suffix.',
