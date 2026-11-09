@@ -11,7 +11,7 @@ export interface Model {
 }
 export interface Provider {id:string;name:string;baseUrl:string;kind:string;protocols:Protocol[];authMode:string;enabled:boolean;models:Model[];hasKey:boolean;lastDiscovery?:string;createdAt:string}
 export interface NetworkSettings {mode:'system'|'manual'|'direct';proxyUrl:string}
-export interface AppUpdateStatus {currentVersion:string;latestVersion:string;status:string;available:boolean;showNotice:boolean;supported:boolean;checkedAt:string;publishedAt:string;error:string;downloaded:number;total:number;progress:number;hasToken?:boolean}
+export interface AppUpdateStatus {currentVersion:string;latestVersion:string;status:string;available:boolean;showNotice:boolean;supported:boolean;checkedAt:string;publishedAt:string;error:string;downloaded:number;total:number;progress:number;retrying?:boolean;attempt?:number;maxAttempts?:number;hasToken?:boolean}
 export interface ClientRouting {mode:'direct'|'aggregate'|'providers';activeProviderId:string;providerIds:string[];modelIds:string[];defaultModel:string}
 export interface ClientStatus {installed?:boolean;version?:string;path?:string;status?:string;error?:string;reason?:string;canUpdate?:boolean;currentVersion?:string;latestVersion?:string;method?:string;remainingPath?:string}
 export interface Session {key:string;client:ClientId;id:string;directory:string;directoryKey:string;title:string;updatedAt:string;source?:string;file?:string;resumable?:boolean}

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing version tag, for example v0.4.15'
+        description: 'Existing version tag, for example v0.4.16'
         required: true
         type: string
 
@@ -180,11 +180,13 @@ jobs:
           $notes = @(
             '## Changes',
             '',
-            '- Keep one client update-check button and remove duplicate discovery and per-client check actions.',
-            '- Show a spinning indicator immediately on the check button and in installed client version columns.',
-            '- Keep checks locked throughout discovery and version lookup, then show completion or failure feedback.',
-            '- Display the last check time and a persistent result summary, including partial failures and new clients.',
-            '- Preserve existing inline client updates and automatic application updates with data preservation.'
+            '- Recover interrupted installer downloads, including unexpected EOF, with up to three attempts and validated HTTP Range resume.',
+            '- Reconnect after 45 seconds without data; keep progress and show retry feedback instead of silently stalling.',
+            '- Restart safely when a server ignores Range, and reject incomplete, oversized or SHA256-mismatched installers.',
+            '- Offer a direct retry after failure and clean up incomplete downloads without touching existing user data.',
+            '- Preserve the existing install directory, providers, scripts, usage statistics, logs and encryption keys.',
+            '',
+            'If an older installed version still cannot download the update, download this Setup from Releases and install over the existing directory. Do not uninstall first.'
           )
           $notes | Set-Content -LiteralPath build/release-notes.md -Encoding utf8
           gh release create $env:RELEASE_TAG $setup release/SHA256SUMS.txt --verify-tag --latest --title "My Gateway $env:RELEASE_TAG" --notes-file build/release-notes.md

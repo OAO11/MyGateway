@@ -86,27 +86,32 @@ type AppUpdateStatus struct {
 	Downloaded     int64  `json:"downloaded"`
 	Total          int64  `json:"total"`
 	Progress       int    `json:"progress"`
+	Retrying       bool   `json:"retrying"`
+	Attempt        int    `json:"attempt"`
+	MaxAttempts    int    `json:"maxAttempts"`
 }
 
 type AppUpdater struct {
-	mu           sync.Mutex
-	tasks        sync.WaitGroup
-	ctx          context.Context
-	store        *Store
-	http         *http.Client
-	apiBase      string
-	launch       func(string) error
-	changed      func()
-	status       AppUpdateStatus
-	release      *updateRelease
-	busy, closed bool
-	checkAgain   bool
+	mu                  sync.Mutex
+	tasks               sync.WaitGroup
+	ctx                 context.Context
+	store               *Store
+	http                *http.Client
+	apiBase             string
+	launch              func(string) error
+	changed             func()
+	status              AppUpdateStatus
+	release             *updateRelease
+	busy, closed        bool
+	checkAgain          bool
+	downloadIdleTimeout time.Duration
+	downloadRetryDelay  time.Duration
 }
 
 func NewAppUpdater(ctx context.Context, store *Store, network *Network, version string, supported bool, launch func(string) error, changed func()) *AppUpdater {
 	client := network.Client(0)
 	client.CheckRedirect = updateRedirect
-	updater := &AppUpdater{ctx: ctx, store: store, http: client, apiBase: "https://api.github.com", launch: launch, changed: changed, status: AppUpdateStatus{CurrentVersion: version, Status: "idle", Supported: supported}}
+	updater := &AppUpdater{ctx: ctx, store: store, http: client, downloadIdleTimeout: 45 * time.Second, downloadRetryDelay: 2 * time.Second, apiBase: "https://api.github.com", launch: launch, changed: changed, status: AppUpdateStatus{CurrentVersion: version, Status: "idle", Supported: supported}}
 	// Keep a failed post-exit installation visible on the next launch.
 	raw, err := os.ReadFile(filepath.Join(store.Dir, "temp", "updates", "update-result.json"))
 	var result struct{ Status, Error string }
@@ -193,6 +198,9 @@ func (u *AppUpdater) Check() bool {
 	u.busy = true
 	u.status.Status = "checking"
 	u.status.Error = ""
+	u.status.Retrying = false
+	u.status.Attempt = 0
+	u.status.MaxAttempts = maxSetupDownloadAttempts
 	u.tasks.Add(1)
 	u.mu.Unlock()
 	u.emit()
@@ -246,13 +254,23 @@ func (u *AppUpdater) safeError(e error) string {
 	return SanitizeError(e.Error(), token)
 }
 func (u *AppUpdater) request(ctx context.Context, endpoint, accept string) (*http.Response, error) {
+	return u.requestAsset(ctx, endpoint, accept, 0)
+}
+
+func (u *AppUpdater) requestAsset(ctx context.Context, endpoint, accept string, offset int64) (*http.Response, error) {
 	req, e := http.NewRequestWithContext(ctx, "GET", u.apiBase+endpoint, nil)
 	if e != nil {
 		return nil, e
 	}
 	req.Header.Set("User-Agent", "MyGateway-Updater")
 	req.Header.Set("Accept", accept)
+	if accept == "application/octet-stream" {
+		req.Header.Set("Accept-Encoding", "identity")
+	}
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	if offset > 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
+	}
 	prefs := u.preferences()
 	if prefs.TokenCipher != "" {
 		token, e := u.store.codec.Decrypt(prefs.TokenCipher)
@@ -264,9 +282,10 @@ func (u *AppUpdater) request(ctx context.Context, endpoint, accept string) (*htt
 	response, e := u.http.Do(req)
 	if e != nil {
 		token := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
-		return nil, fmt.Errorf("连接 GitHub 失败，请检查代理或网络：%s", SanitizeError(e.Error(), token))
+		return nil, markRetryableUpdateError(fmt.Errorf("连接 GitHub 失败，请检查代理或网络：%s", SanitizeError(e.Error(), token)))
 	}
-	if response.StatusCode != http.StatusOK {
+	accepted := response.StatusCode == http.StatusOK || (offset > 0 && response.StatusCode == http.StatusPartialContent)
+	if !accepted {
 		response.Body.Close()
 		switch response.StatusCode {
 		case 401:
@@ -278,6 +297,8 @@ func (u *AppUpdater) request(ctx context.Context, endpoint, accept string) (*htt
 				return nil, errors.New("尚未保存 GitHub 更新凭据，请在设置中填写 Token 并点击“保存凭据”")
 			}
 			return nil, errors.New("GitHub 未找到可读取的正式发布版本，请确认已保存的 Token 有 OAO11/MyGateway 仓库的 Contents 读取权限，并且仓库已发布正式版 Setup")
+		case 408, 429, 500, 502, 503, 504:
+			return nil, markRetryableUpdateError(fmt.Errorf("GitHub 更新服务暂时不可用（HTTP %d）", response.StatusCode))
 		default:
 			return nil, fmt.Errorf("GitHub 更新服务返回 HTTP %d", response.StatusCode)
 		}
@@ -418,6 +439,9 @@ func (u *AppUpdater) Install() error {
 	u.status.Total = release.Setup.Size
 	u.status.Progress = 0
 	u.status.Error = ""
+	u.status.Retrying = false
+	u.status.Attempt = 0
+	u.status.MaxAttempts = maxSetupDownloadAttempts
 	u.tasks.Add(1)
 	u.mu.Unlock()
 	u.emit()
@@ -437,6 +461,7 @@ func (u *AppUpdater) Install() error {
 		u.busy = e == nil // A successful handoff stays locked until the application exits.
 		if e != nil {
 			u.status.Status = "error"
+			u.status.Retrying = false
 			u.status.Error = u.safeError(e)
 		}
 		u.mu.Unlock()
@@ -461,113 +486,6 @@ func checksumFor(raw []byte, name string) (string, error) {
 		return "", errors.New("校验文件中没有当前安装包的 SHA256")
 	}
 	return checksum, nil
-}
-func (u *AppUpdater) download(release updateRelease) (string, error) {
-	ctx, cancel := context.WithTimeout(u.ctx, 30*time.Minute)
-	defer cancel()
-	sums, e := u.request(ctx, fmt.Sprintf("/repos/%s/releases/assets/%d", updateRepository, release.Checksums.ID), "application/octet-stream")
-	if e != nil {
-		return "", e
-	}
-	raw, e := io.ReadAll(io.LimitReader(sums.Body, (128<<10)+1))
-	sums.Body.Close()
-	if e != nil || len(raw) > 128<<10 {
-		return "", errors.New("安装包校验文件读取失败")
-	}
-	expected, e := checksumFor(raw, release.Setup.Name)
-	if e != nil {
-		return "", e
-	}
-	if release.Setup.Digest != "" && release.Setup.Digest != "sha256:"+expected {
-		return "", errors.New("GitHub 安装包摘要与校验文件不一致")
-	}
-	root := filepath.Join(u.store.Dir, "temp", "updates")
-	if _, e = safeLocalPath(root, true); e != nil {
-		return "", e
-	}
-	if e = os.MkdirAll(root, 0700); e != nil {
-		return "", e
-	}
-	dir, e := os.MkdirTemp(root, "update-")
-	if e != nil {
-		return "", e
-	}
-	complete := false
-	defer func() {
-		if !complete {
-			_ = os.RemoveAll(dir)
-		}
-	}() // dir is a newly-created child of our validated update staging directory.
-	response, e := u.request(ctx, fmt.Sprintf("/repos/%s/releases/assets/%d", updateRepository, release.Setup.ID), "application/octet-stream")
-	if e != nil {
-		return "", e
-	}
-	defer response.Body.Close()
-	if response.ContentLength > 0 && response.ContentLength != release.Setup.Size {
-		return "", errors.New("安装包大小与发布信息不一致，请重新检查更新")
-	}
-	partial := filepath.Join(dir, release.Setup.Name+".partial")
-	file, e := os.OpenFile(partial, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if e != nil {
-		return "", e
-	}
-	hash := sha256.New()
-	buffer := make([]byte, 128<<10)
-	var count int64
-	lastProgress := time.Time{}
-	reader := io.LimitReader(response.Body, release.Setup.Size+1)
-	for {
-		read, readErr := reader.Read(buffer)
-		if read > 0 {
-			if _, e = file.Write(buffer[:read]); e != nil {
-				break
-			}
-			hash.Write(buffer[:read])
-			count += int64(read)
-			if time.Since(lastProgress) >= 250*time.Millisecond {
-				u.mu.Lock()
-				u.status.Downloaded = count
-				u.status.Progress = int(min(count*100/release.Setup.Size, 100))
-				u.mu.Unlock()
-				u.emit()
-				lastProgress = time.Now()
-			}
-		}
-		if readErr != nil {
-			if readErr != io.EOF {
-				e = readErr
-			}
-			break
-		}
-	}
-	if e == nil {
-		e = file.Sync()
-	}
-	e = errors.Join(e, file.Close())
-	if e != nil {
-		return "", e
-	}
-	if count != release.Setup.Size {
-		return "", errors.New("安装包下载不完整，请重试")
-	}
-	u.mu.Lock()
-	u.status.Status = "verifying"
-	u.status.Downloaded = count
-	u.status.Progress = 100
-	u.mu.Unlock()
-	u.emit()
-	if hex.EncodeToString(hash.Sum(nil)) != expected {
-		return "", errors.New("安装包 SHA256 校验失败，已停止更新并删除下载文件")
-	}
-	if e = ctx.Err(); e != nil {
-		return "", e
-	}
-	installer := filepath.Join(dir, release.Setup.Name)
-	if e = os.Rename(partial, installer); e != nil {
-		return "", e
-	}
-	complete = true
-	return installer, nil
 }
 
 // Keep all installer switches separate from shell interpretation. NSIS requires

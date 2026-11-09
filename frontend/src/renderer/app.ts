@@ -98,7 +98,7 @@ function renderUpdateNotice(){
  if(!update||(!appUpdateBusy(update)&&(!update.showNotice||!update.available))){slot.innerHTML='';slot.hidden=true;return;}
  slot.hidden=false;
  if(appUpdateBusy(update)){slot.innerHTML='<div class="app-update-notice"><div class="app-update-notice-title">正在更新 My Gateway</div>'+renderAppUpdateProgress(update)+'</div>';return;}
- slot.innerHTML='<div class="app-update-notice"><div class="app-update-notice-title">发现新版本 v'+esc(update.latestVersion)+'</div><div class="app-update-notice-text">可立即更新，现有数据会保留。</div><div class="app-update-notice-actions"><button type="button" class="button primary small" data-action="install-app-update">'+icon('download')+'立即更新</button><button type="button" class="text-button" data-action="dismiss-app-update">稍后更新</button></div></div>';
+ slot.innerHTML='<div class="app-update-notice"><div class="app-update-notice-title">发现新版本 v'+esc(update.latestVersion)+'</div><div class="app-update-notice-text">'+(update.status==='error'?esc(update.error):'可立即更新，现有数据会保留。')+'</div><div class="app-update-notice-actions"><button type="button" class="button primary small" data-action="install-app-update">'+icon('download')+(update.status==='error'?'重试更新':'立即更新')+'</button><button type="button" class="text-button" data-action="dismiss-app-update">稍后更新</button></div></div>';
 }
 function render(){
  if(!state||confirmationUI.isOpen()||sessionsView.isDeleting()||providerSorting.isActive())return;
@@ -153,7 +153,7 @@ document.addEventListener('click',e=>{const b=eventElement(e)?.closest<HTMLButto
  }
  case 'check-app-update':{const result=await api('checkAppUpdate');await refresh();toast(result.started?'正在检查 GitHub 新版本':'更新检查或安装正在进行，请稍候');break;}
  case 'dismiss-app-update':await api('dismissAppUpdate');await refresh();break;
- case 'install-app-update':{if(appUpdateBusy(state.appUpdate))break;state.appUpdate={...state.appUpdate,status:'downloading',downloaded:0,progress:0,total:0};render();try{await api('installAppUpdate');}finally{await refresh();}break;}
+ case 'install-app-update':{if(appUpdateBusy(state.appUpdate))break;state.appUpdate={...state.appUpdate,status:'downloading',downloaded:0,progress:0,total:0,retrying:false,attempt:1,error:''};render();try{await api('installAppUpdate');}finally{await refresh();}break;}
  case 'add':openProvider();break;
  case 'edit':openProvider(b.dataset.id);break;
  case 'client-models':page='clients';await refresh();break;

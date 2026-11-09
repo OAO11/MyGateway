@@ -34,6 +34,7 @@ func credentialTestUpdater(t *testing.T, handler http.HandlerFunc) (*AppUpdater,
 		}
 	})
 	updater.apiBase = server.URL
+	updater.downloadRetryDelay = time.Millisecond
 	t.Cleanup(func() { cancel(); updater.Wait(); server.Close(); _ = store.Close() })
 	return updater, changed
 }
@@ -259,6 +260,7 @@ func TestUpdateDownloadProgressVerificationAndHandoff(t *testing.T) {
 			digest := fmt.Sprintf("%x", sha256.Sum256(payload))
 			name := "My-Gateway-Setup-0.4.13-win-x64.exe"
 			started, finish := make(chan struct{}), make(chan struct{})
+			var startedOnce sync.Once
 			updater, changed := credentialTestUpdater(t, func(w http.ResponseWriter, r *http.Request) {
 				switch {
 				case strings.HasSuffix(r.URL.Path, "/2"):
@@ -271,7 +273,7 @@ func TestUpdateDownloadProgressVerificationAndHandoff(t *testing.T) {
 					// Flush a partial response, then wait for the observed intermediate progress.
 					w.Write(payload[:128<<10])
 					w.(http.Flusher).Flush()
-					close(started)
+					startedOnce.Do(func() { close(started) })
 					select {
 					case <-finish:
 					case <-r.Context().Done():

@@ -74,3 +74,30 @@ test('verification and installation explain the active phase',()=>{
  assert.match(view.render(),/自动重新打开/);
  assert.doesNotMatch(view.render(),/data-action="install-app-update"/);
 });
+
+test('retrying downloads keep the progress and controls locked',()=>{
+ const {state,view}=settings('downloading',true);
+ Object.assign(state.appUpdate,{downloaded:15*1024*1024,total:20*1024*1024,progress:75,retrying:true,attempt:2,maxAttempts:3,available:true});
+ const html=view.render();
+ assert.match(html,/正在重新连接（第 2\/3 次尝试）/);
+ assert.match(html,/<progress[^>]*value="75"/);
+ assert.match(html,/15.0 MB \/ 20.0 MB/);
+ assert.match(button(html,'check-app-update'),/disabled/);
+ assert.match(button(html,'save-app-update-settings'),/disabled/);
+ assert.doesNotMatch(html,/data-action="install-app-update"/);
+ state.appUpdate.retrying=false;
+ assert.doesNotMatch(view.render(),/正在重新连接/);
+});
+
+test('failed downloads offer a direct retry without another release check',()=>{
+ const {state,view}=settings('error',true);
+ Object.assign(state.appUpdate,{available:true,error:'下载失败，已尝试 3 次'});
+ const html=view.render();
+ assert.match(html,/下载失败，已尝试 3 次/);
+ assert.match(html,/重试更新/);
+ assert.doesNotMatch(button(html,'install-app-update'),/disabled/);
+ assert.doesNotMatch(button(html,'check-app-update'),/disabled/);
+ assert.doesNotMatch(button(html,'save-app-update-settings'),/disabled/);
+ state.appUpdate.available=false;
+ assert.doesNotMatch(view.render(),/data-action="install-app-update"/);
+});
