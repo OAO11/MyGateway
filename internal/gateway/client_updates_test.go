@@ -20,14 +20,14 @@ func (f clientUpdateTransport) RoundTrip(r *http.Request) (*http.Response, error
 
 func clientUpdateFixture(t *testing.T, transport clientUpdateTransport) *ClientManager {
 	t.Helper()
-	root := t.TempDir()
+	root := clientFixtureRoot(t, t.TempDir())
 	write := func(path, text string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-			t.Fatal(err)
+			t.Fatalf("create fixture directory %q: %v", filepath.Dir(path), err)
 		}
 		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
-			t.Fatal(err)
+			t.Fatalf("write fixture %q: %v", path, err)
 		}
 	}
 	node := "node.exe"
@@ -72,6 +72,8 @@ func TestClientUpdateStartsWithoutPromptAndTracksPreparationFailure(t *testing.T
 	go func() { _, err := backend.manageClient(ctx, "codex", "update"); result <- err }()
 	select {
 	case <-started:
+	case err := <-result:
+		t.Fatalf("update stopped before version lookup: %v", err)
 	case <-ctx.Done():
 		t.Fatal("update did not reach version lookup")
 	}
@@ -139,7 +141,7 @@ func TestBatchClientUpdatesRunWithoutPromptAndFinishAfterFailures(t *testing.T) 
 		t.Fatal(err)
 	}
 	if attempts != 2 || object(result)["failed"] != 2 {
-		t.Fatal("batch stopped before attempting both updates")
+		t.Fatalf("batch stopped before attempting both updates: attempts=%d result=%v", attempts, result)
 	}
 	_, _, _, _, batch := manager.Snapshot()
 	if batch["running"] != false || len(arrayOf(batch["results"])) != 2 {
