@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing version tag, for example v0.4.9'
+        description: 'Existing version tag, for example v0.4.10'
         required: true
         type: string
 
@@ -171,10 +171,10 @@ jobs:
           $notes = @(
             '## Changes',
             '',
-            '- Keep one API Key visibility button and place authentication on its own row in the provider editor.',
-            '- Always open the provider editor at the top after cancelling or closing it.',
-            '- Drag provider handles to reorder the list; the order is saved automatically to SQLite and retained after restart.',
-            '- Provider ordering supports filtered lists, edge scrolling and Alt+Up/Down keyboard controls.',
+            '- Save encrypted GitHub update credentials while a background release check is running.',
+            '- Automatically retry with the latest saved credential and discard stale check results.',
+            '- Show credential saving status and distinguish missing credentials from inaccessible releases.',
+            '- Reject empty credentials and protect credential changes during update installation.',
             '- In-place updates preserve the existing database, providers, encrypted API keys and request history.'
           )
           $notes | Set-Content -LiteralPath build/release-notes.md -Encoding utf8

@@ -1,9 +1,10 @@
 {
   "name": "my-gateway",
-  "version": "0.4.9",
+  "version": "0.4.10",
   "private": true,
   "type": "module",
   "scripts": {
+    "test": "node --test tests/*.test.mjs",
     "dev": "vite --host 127.0.0.1",
     "check": "tsc --noEmit && tsc --noEmit -p tsconfig.contracts.json",
     "build": "npm run check && vite build"

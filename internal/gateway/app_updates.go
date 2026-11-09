@@ -100,6 +100,7 @@ type AppUpdater struct {
 	status       AppUpdateStatus
 	release      *updateRelease
 	busy, closed bool
+	checkAgain   bool
 }
 
 func NewAppUpdater(ctx context.Context, store *Store, network *Network, version string, supported bool, launch func(string) error, changed func()) *AppUpdater {
@@ -189,31 +190,46 @@ func (u *AppUpdater) Check() bool {
 	return true
 }
 func (u *AppUpdater) check() {
-	ctx, cancel := context.WithTimeout(u.ctx, 30*time.Second)
-	defer cancel()
-	release, e := u.latest(ctx)
-	u.mu.Lock()
-	u.busy = false
-	u.status.CheckedAt = Now()
-	if e != nil {
-		u.status.Status = "error"
-		u.status.Error = u.safeError(e)
-	} else {
-		u.release = release
-		u.status.LatestVersion = release.Version
-		u.status.PublishedAt = release.PublishedAt
-		u.status.Available = newerVersion(release.Version, u.status.CurrentVersion)
-		u.status.Status = "current"
-		if u.status.Available {
-			u.status.Status = "available"
+	for {
+		ctx, cancel := context.WithTimeout(u.ctx, 30*time.Second)
+		release, e := u.latest(ctx)
+		cancel()
+		u.mu.Lock()
+		// A saved credential supersedes the in-flight response. Keep the same
+		// worker and busy state until one check completes with the current settings.
+		retry := u.checkAgain && !u.closed && u.ctx.Err() == nil
+		u.checkAgain = false
+		if retry {
+			u.mu.Unlock()
+			continue
 		}
-		u.status.Error = ""
-		u.status.Progress = 0
-		u.status.Downloaded = 0
-		u.status.Total = 0
+		u.busy = false
+		u.status.CheckedAt = Now()
+		if e != nil {
+			u.release = nil
+			u.status.LatestVersion = ""
+			u.status.PublishedAt = ""
+			u.status.Available = false
+			u.status.Status = "error"
+			u.status.Error = u.safeError(e)
+		} else {
+			u.release = release
+			u.status.LatestVersion = release.Version
+			u.status.PublishedAt = release.PublishedAt
+			u.status.Available = newerVersion(release.Version, u.status.CurrentVersion)
+			u.status.Status = "current"
+			if u.status.Available {
+				u.status.Status = "available"
+			}
+			u.status.Error = ""
+			u.status.Progress = 0
+			u.status.Downloaded = 0
+			u.status.Total = 0
+		}
+		u.mu.Unlock()
+		u.emit()
+		return
 	}
-	u.mu.Unlock()
-	u.emit()
 }
 func (u *AppUpdater) safeError(e error) string {
 	token, _ := u.store.codec.Decrypt(u.preferences().TokenCipher)
@@ -237,7 +253,8 @@ func (u *AppUpdater) request(ctx context.Context, endpoint, accept string) (*htt
 	}
 	response, e := u.http.Do(req)
 	if e != nil {
-		return nil, fmt.Errorf("连接 GitHub 失败，请检查代理或网络：%w", e)
+		token := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
+		return nil, fmt.Errorf("连接 GitHub 失败，请检查代理或网络：%s", SanitizeError(e.Error(), token))
 	}
 	if response.StatusCode != http.StatusOK {
 		response.Body.Close()
@@ -247,7 +264,10 @@ func (u *AppUpdater) request(ctx context.Context, endpoint, accept string) (*htt
 		case 403:
 			return nil, errors.New("GitHub 拒绝访问或请求频率受限，请检查更新凭据的 Contents 读取权限后重试")
 		case 404:
-			return nil, errors.New("无法读取发布版本。私有仓库需要填写有此仓库 Contents 读取权限的 GitHub Token；也请确认已发布正式版 Setup")
+			if prefs.TokenCipher == "" {
+				return nil, errors.New("尚未保存 GitHub 更新凭据，请在设置中填写 Token 并点击“保存凭据”")
+			}
+			return nil, errors.New("GitHub 未找到可读取的正式发布版本，请确认已保存的 Token 有 OAO11/MyGateway 仓库的 Contents 读取权限，并且仓库已发布正式版 Setup")
 		default:
 			return nil, fmt.Errorf("GitHub 更新服务返回 HTTP %d", response.StatusCode)
 		}
@@ -294,33 +314,55 @@ func (u *AppUpdater) latest(ctx context.Context) (*updateRelease, error) {
 }
 func (u *AppUpdater) SaveSettings(input M) error {
 	u.mu.Lock()
-	if u.busy {
+	if u.closed || u.ctx.Err() != nil {
 		u.mu.Unlock()
-		return errors.New("请等待当前更新检查或下载完成")
+		return errors.New("应用正在退出")
+	}
+	if u.busy && u.status.Status != "checking" {
+		u.mu.Unlock()
+		return errors.New("正在下载或安装更新，请完成后再修改凭据")
 	}
 	token := strings.TrimSpace(str(input["token"]))
+	clearToken := input["clearToken"] == true
 	if len(token) > 8192 || strings.ContainsAny(token, "\r\n\x00") {
 		u.mu.Unlock()
 		return errors.New("GitHub Token 格式不正确")
 	}
+	if token == "" && !clearToken {
+		saved := u.preferences().TokenCipher != ""
+		u.mu.Unlock()
+		if !saved {
+			return errors.New("请先填写 GitHub Token，再点击保存凭据")
+		}
+		return nil
+	}
 	cipher := ""
 	var e error
-	if token != "" {
+	if !clearToken {
 		cipher, e = u.store.codec.Encrypt(token)
 	}
 	if e == nil {
 		e = u.store.Update(func(s *State) error {
-			if input["clearToken"] == true {
-				s.AppUpdates.TokenCipher = ""
-			} else if cipher != "" {
-				s.AppUpdates.TokenCipher = cipher
-			}
+			s.AppUpdates.TokenCipher = cipher
 			return nil
 		})
 	}
+	if e == nil {
+		u.release = nil
+		// Never present an old credential's release or error after a successful save.
+		u.status = AppUpdateStatus{CurrentVersion: u.status.CurrentVersion, Supported: u.status.Supported, Status: "idle"}
+		if u.busy {
+			u.checkAgain = true
+			u.status.Status = "checking"
+		}
+	}
+	startCheck := e == nil && !u.busy
 	u.mu.Unlock()
 	if e == nil {
 		u.emit()
+		if startCheck {
+			u.Check()
+		}
 	}
 	return e
 }

@@ -133,9 +133,21 @@ document.addEventListener('click',e=>{const b=eventElement(e)?.closest<HTMLButto
  case 'save-menu-order':await api('saveMenuOrder',settingsView.payload());settingsView.saved();await refresh();toast('菜单顺序已保存');break;
  case 'save-gateway-port':{const port=$('#gateway-port').value;settingsView.setPort(port);settingsView.setSaving(true);render();try{const result=await api('saveGatewayPort',port);settingsView.portSaved();await refresh();const errors=(result.autoSync||[]).filter(item=>['error','cancelled'].includes(item.status));toast('网关端口 '+result.port+' 已立即生效，无需重启网关'+(errors.length?'；部分客户端尚未同步，请在客户端页重试':result.autoSync?.length?'；请重启已接入的 CLI 读取新地址':''),!!errors.length);}finally{settingsView.setSaving(false);await refresh();}break;}
  case 'save-network-settings':{const mode=($('#network-mode') as HTMLSelectElement).value;settingsView.setNetworkMode(mode);settingsView.setProxy(($('#network-proxy') as HTMLInputElement).value);const result=await api('saveNetworkSettings',settingsView.networkPayload());settingsView.networkSaved();await refresh();toast(result.saved?'网络设置已保存，后续请求立即使用':'网络设置保存失败',!result.saved);break;}
- case 'save-app-update-settings':{settingsView.setGithubToken(($('#github-update-token') as HTMLInputElement).value);const result=await api('saveAppUpdateSettings',{token:settingsView.updateToken()});settingsView.updateTokenSaved();await refresh();toast(result.saved?'更新凭据已加密保存':'更新凭据保存失败',!result.saved);break;}
- case 'clear-app-update-token':{const result=await api('saveAppUpdateSettings',{clearToken:true});settingsView.clearUpdateToken();await refresh();toast(result.saved?'更新凭据已清除':'更新凭据清除失败',!result.saved);break;}
- case 'check-app-update':await api('checkAppUpdate');await refresh();toast('正在检查 GitHub 新版本');break;
+ case 'save-app-update-settings':case 'clear-app-update-token':{
+  if(settingsView.isUpdateTokenSaving())break;
+  const clear=b.dataset.action==='clear-app-update-token';
+  settingsView.setGithubToken(($('#github-update-token') as HTMLInputElement).value);
+  const token=settingsView.updateToken();
+  settingsView.setUpdateTokenSaving(true);render();
+  try{
+   const result=await api('saveAppUpdateSettings',clear?{clearToken:true}:{token});
+   if(!result.saved)throw new Error(clear?'更新凭据清除失败':'更新凭据保存失败');
+   if(clear)settingsView.clearUpdateToken();else settingsView.updateTokenSaved();
+   toast(clear?'更新凭据已清除':token.trim()?'更新凭据已加密保存，正在重新检查更新':'已保留原更新凭据');
+  }finally{settingsView.setUpdateTokenSaving(false);await refresh();}
+  break;
+ }
+ case 'check-app-update':{const result=await api('checkAppUpdate');await refresh();toast(result.started?'正在检查 GitHub 新版本':'更新检查或安装正在进行，请稍候');break;}
  case 'dismiss-app-update':await api('dismissAppUpdate');await refresh();break;
  case 'install-app-update':{const result=await api('installAppUpdate');if(result.started)toast('更新安装包已准备，应用即将重启更新');await refresh();break;}
  case 'add':openProvider();break;
