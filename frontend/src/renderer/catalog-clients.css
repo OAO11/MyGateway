@@ -313,3 +313,10 @@ body[data-page='clients'] .client-app .client-config .config-path { margin-top: 
 .client-app-summary:disabled { cursor: default; }
 @keyframes client-update-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .client-update-progress > span { animation-duration: 2.5s; } }
+
+.client-check-spinner { display: inline-block; flex: 0 0 14px; box-sizing: border-box; width: 14px; height: 14px; border: 2px solid #d6dfec; border-top-color: #6b819f; border-radius: 50%; animation: client-update-spin .85s linear infinite; vertical-align: middle; }
+.client-check-progress { display: inline-flex; height: 20px; align-items: center; justify-content: center; }
+.client-check-time { color: #7c8faa; font-size: 11px; white-space: nowrap; }
+.client-check-summary { display: block; margin-top: 5px; color: #5c789f; font-size: 12px; line-height: 1.6; }
+.client-check-summary.failed { color: #bf647a; }
+@media (prefers-reduced-motion: reduce) { .client-check-spinner { animation-duration: 1.8s; } }

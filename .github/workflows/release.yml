@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing version tag, for example v0.4.14'
+        description: 'Existing version tag, for example v0.4.15'
         required: true
         type: string
 
@@ -180,13 +180,11 @@ jobs:
           $notes = @(
             '## Changes',
             '',
-            '- Show live installer download percentage and transferred size in Settings and the update notice.',
-            '- Wait for a ready update helper and actual application exit before installing into the original directory.',
-            '- Reopen My Gateway automatically and retain installation errors for recovery.',
-            '- Preserve provider settings, encryption keys, custom scripts, usage history and global logs during upgrades.',
-            '- Verify the production update helper, silent Setup, relaunch and data preservation on Windows CI.',
-            '',
-            'Existing v0.4.12 installations use the old updater. If the app closes without updating, install this Setup once into the existing directory without uninstalling first.'
+            '- Keep one client update-check button and remove duplicate discovery and per-client check actions.',
+            '- Show a spinning indicator immediately on the check button and in installed client version columns.',
+            '- Keep checks locked throughout discovery and version lookup, then show completion or failure feedback.',
+            '- Display the last check time and a persistent result summary, including partial failures and new clients.',
+            '- Preserve existing inline client updates and automatic application updates with data preservation.'
           )
           $notes | Set-Content -LiteralPath build/release-notes.md -Encoding utf8
           gh release create $env:RELEASE_TAG $setup release/SHA256SUMS.txt --verify-tag --latest --title "My Gateway $env:RELEASE_TAG" --notes-file build/release-notes.md

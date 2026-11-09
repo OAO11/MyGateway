@@ -84,3 +84,92 @@ test('batch updates lock targets immediately and unlock completed clients from l
  request.resolve({updated:1,failed:0});await running;
  assert.equal(clientManagementBusy(controller.snapshot()),false);
 });
+
+
+const checkButton=html=>html.match(/<button[^>]*data-action="check-updates"[^>]*>/)?.[0]??assert.fail('missing check button');
+
+test('the client list has one shared check action, including update and error rows',()=>{
+ const state=snapshot('idle');
+ state.clientsDetected.claude={installed:true,version:'1.0.0'};
+ state.clientUpdates.claude={status:'check-error',error:'Registry unavailable'};
+ const html=view(state).render();
+ assert.equal((html.match(/data-action="check-updates"/g)||[]).length,1);
+ assert.doesNotMatch(clientUpdateView('codex',state,esc),/data-action="check-updates"/);
+ assert.match(html,/Registry unavailable/);
+});
+
+test('checking animates immediately during local discovery and rejects duplicate actions',async()=>{
+ const state=snapshot('idle'),request=deferred(),notices=[];let calls=0,paints=0;
+ const controller=createClientUpdateController({getState:()=>state,invoke:async method=>{assert.equal(method,'refreshClients');calls++;return request.promise;},refresh:async()=>{state.clientUpdates.codex={status:'current'};},onChange:()=>paints++,onNotice:(message,error)=>notices.push({message,error})});
+ const running=controller.check();
+ assert.ok(paints>0);
+ const checking=controller.snapshot(),html=view(checking).render();
+ assert.equal(clientManagementBusy(checking),true);
+ assert.match(checkButton(html),/disabled/);
+ assert.match(checkButton(html),/aria-busy="true"/);
+ assert.match(html,/class="client-check-spinner"/);
+ assert.match(html,/<div class="client-app-version"[^>]*>[^]*?data-client-check-progress="codex"/);
+ assert.match(html,/检查中…/);
+ assert.doesNotMatch(html,/data-client-update-progress="codex"/);
+ assert.doesNotMatch(html,/data-client-check-progress="opencode"/);
+ assert.match(action(html,'uninstall-client'),/disabled/);
+ await controller.check();await controller.run('codex');assert.equal(calls,1);
+ // Fresh snapshots arriving during the slow local scan must not clear progress.
+ state.clientUpdates.codex={status:'available',latestVersion:'1.1.0',canUpdate:true};
+ assert.match(view(controller.snapshot()).render(),/data-client-check-progress="codex"/);
+ request.resolve({checked:1,failed:0,newClients:[]});await running;
+ const finished=view(controller.snapshot()).render();
+ assert.doesNotMatch(checkButton(finished),/disabled/);
+ assert.doesNotMatch(finished,/data-client-check-progress/);
+ assert.match(finished,/<code>1.0.0<\/code>/);
+ assert.match(finished,/已检查 1 个已安装客户端版本/);
+ assert.match(finished,/上次检查/);
+ assert.equal(notices.length,1);
+ assert.match(notices[0].message,/已检查 1 个已安装客户端版本/);
+ assert.equal(notices[0].error,false);
+});
+
+test('check failures stop progress and report the problem, then allow retry',async()=>{
+ const state=snapshot('idle'),notices=[];let attempts=0;
+ const controller=createClientUpdateController({getState:()=>state,invoke:async()=>{if(attempts++===0)throw Error('Network unavailable');return {checked:0,failed:0,newClients:[]};},refresh:async()=>{},onChange:()=>{},onNotice:(message,error)=>notices.push({message,error})});
+ await controller.check();
+ const failed=view(controller.snapshot()).render();
+ assert.doesNotMatch(checkButton(failed),/disabled/);
+ assert.doesNotMatch(failed,/data-client-check-progress/);
+ assert.match(failed,/Network unavailable/);
+ assert.equal(notices[0].error,true);
+ await controller.check();
+ assert.equal(attempts,2);
+ assert.equal(notices[1].error,false);
+ assert.match(notices[1].message,/未检测到已安装的客户端/);
+});
+
+test('partial failures and newly discovered clients appear in the shared completion notice',async()=>{
+ const state=snapshot('idle'),notices=[];
+ const controller=createClientUpdateController({getState:()=>state,invoke:async()=>({checked:3,failed:1,newClients:['claude']}),refresh:async()=>{},onChange:()=>{},onNotice:(message,error)=>notices.push({message,error})});
+ await controller.check();
+ assert.match(notices[0].message,/Claude Code/);
+ assert.match(notices[0].message,/已检查 3 个已安装客户端版本/);
+ assert.match(notices[0].message,/1 个版本检查失败/);
+ assert.equal(notices[0].error,true);
+ assert.doesNotMatch(checkButton(view(controller.snapshot()).render()),/disabled/);
+});
+
+test('background checks use the same version spinners and disabled check action',()=>{
+ const state=snapshot('idle');state.clientUpdates.codex={status:'checking'};
+ const html=view(state).render();
+ assert.match(checkButton(html),/disabled/);
+ assert.match(html,/data-client-check-progress="codex"/);
+ assert.match(html,/检查中…/);
+ state.clientUpdates.codex={status:'check-error',error:'Timeout'};
+ assert.doesNotMatch(view(state).render(),/data-client-check-progress/);
+});
+
+test('a snapshot refresh failure clears the checking lock and never reports success',async()=>{
+ const state=snapshot('idle'),notices=[];
+ const controller=createClientUpdateController({getState:()=>state,invoke:async()=>({checked:1,failed:0}),refresh:async()=>{throw Error('Snapshot unavailable');},onChange:()=>{},onNotice:(message,error)=>notices.push({message,error})});
+ await controller.check();
+ assert.equal(clientManagementBusy(controller.snapshot()),false);
+ assert.equal(notices.length,1);assert.equal(notices[0].error,true);
+ assert.match(notices[0].message,/Snapshot unavailable/);
+});

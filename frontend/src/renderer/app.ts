@@ -5,7 +5,7 @@ import {query, queryAll} from "../dom.ts";
 import {createHistorySelects} from './history-select.ts';
 const providerSelects=createHistorySelects();
 import {mountCodeEditor} from './code-editor.ts';
-import {createClientApplicationsView,clientManagementBusy}from'./client-applications-view.ts';
+import {createClientApplicationsView}from'./client-applications-view.ts';
 import {createClientUpdateController} from './client-update-controller.ts';
 import{createModelPlazaView}from'./model-plaza-view.ts';
 import{createSettingsView}from'./settings-view.ts';import{createProvidersView}from'./providers-view.ts';import{normalizeMenuOrder}from'../core/preferences.ts';
@@ -64,7 +64,7 @@ const icons={
 const icon=name=>`<i>${svg(name)}</i>`;const svg=name=>`<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]||icons.grid}</svg>`;
 function hydrateIcons(){queryAll('[data-icon]').forEach(e=>e.innerHTML=svg(e.dataset.icon));}
 const $=query;const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let state:AppSnapshot;let page='overview',draft=null,search='',toastTimer,clientSetupTarget=null;const names=CLIENT_LABELS;let clientScanRunning=false;
+let state:AppSnapshot;let page='overview',draft=null,search='',toastTimer,clientSetupTarget=null;const names=CLIENT_LABELS;
 const pageNames={sessions:'会话记录',overview:'工作台',providers:'供应商',models:'模型广场',clients:'客户端',scripts:'自定义脚本',usage:'用量统计','global-logs':'全局日志',settings:'设置与备份'};
 function api<K extends GatewayMethod>(method:K,payload?:unknown):Promise<MethodResult<K>> {return window.gateway.invoke(method,payload);}
 function toast(text,error=false){const e=$('#toast');e.textContent=text;e.className='show'+(error?' error':'');clearTimeout(toastTimer);toastTimer=setTimeout(()=>e.className='',error?6500:4000);}
@@ -82,14 +82,14 @@ function heading(title,desc,buttons=''){return `<div class="page-heading">${titl
 const providersView=createProvidersView({getState:()=>state,esc,icon,heading,empty});
 const providerSorting=mountProviderSorting({root:query('#content'),getOrder:()=>state.providers.map(provider=>provider.id),save:order=>api('saveProviderOrder',order),onSaved:()=>toast('供应商顺序已保存'),onError:error=>toast(error.message,true),onSettled:()=>refresh(),onCancel:()=>render()});
 const providerTable=providers=>providersView.table(providers);
-const clientUpdates=createClientUpdateController({getState:()=>state,invoke:api,refresh:()=>refresh(),onChange:()=>render()});
+const clientUpdates=createClientUpdateController({getState:()=>state,invoke:api,refresh:()=>refresh(),onChange:()=>render(),onNotice:toast});
 const overviewView=createOverviewView({getState:()=>clientUpdates.snapshot(),esc,icon,clientLogo,syncBadge,providerTable});
 function overview(){return overviewView.render();}
 function providersPage(){return providersView.render();}
 const modelPlazaView=createModelPlazaView({getState:()=>state,esc,icon,heading,storage:window.localStorage,toast});
 const clientRouting=createClientRoutingView({getState:()=>state,esc,icon});
 const clientApplications=createClientApplicationsView({getState:()=>clientUpdates.snapshot(),esc,icon,routing:clientRouting,syncBadge});
-function clientsPage(){return heading('客户端','管理本机客户端的安装、版本与模型接入。',`<button class="button secondary" data-action="refresh-clients" ${clientScanRunning||clientManagementBusy(clientUpdates.snapshot())?'disabled':''}>${icon('refresh')}${clientScanRunning?'检测中…':'更新检测'}</button>`)+clientApplications.render();}
+function clientsPage(){return heading('客户端','管理本机客户端的安装、版本与模型接入。')+clientApplications.render();}
 const settingsView=createSettingsView({getState:()=>state,esc,heading,names,visibleClientIds,icon});
 function settingsPage(){return settingsView.render();}
 function renderUpdateNotice(){
@@ -171,8 +171,8 @@ document.addEventListener('click',e=>{const b=eventElement(e)?.closest<HTMLButto
  case 'update-client':await clientUpdates.run(b.dataset.client);break;
  case 'update-all-clients':await clientUpdates.run();break;
  case 'client-error-details':await api('showClientErrorDetails',b.dataset.client);break;
- case 'check-updates':await api('checkClientUpdates');await refresh();break;
- case 'refresh-clients':if(clientScanRunning)break;clientScanRunning=true;render();try{const result=await api('refreshClients');await refresh();toast((result.newClients?.length?'发现新客户端：'+result.newClients.map(c=>names[c]).join('、')+'；':'客户端检测完成；')+'已检查 '+result.checked+' 个已安装客户端版本'+(result.failed?'，'+result.failed+' 个版本检查失败，可重新检测':''),!!result.failed);}finally{clientScanRunning=false;render();}break;
+ case 'check-updates':await clientUpdates.check();break;
+
  case 'import-legacy':{const result=await api('importLegacyData');if(!result.cancelled){toast(result.message||'旧数据导入完成');await refresh();}break;}
  case 'open-data':await api('openData');break;
  case 'import':{const r=await api('importProviders');if(r.count)toast(`已导入 ${r.count} 个供应商`);await refresh();break;}
