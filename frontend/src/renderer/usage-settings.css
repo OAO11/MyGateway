@@ -217,3 +217,12 @@ body[data-page='settings'] .update-status-row p { max-width: 720px; }
 .app-update-notice .button.small { min-height: 28px; padding: 5px 8px; font-size: 10px; }
 .app-update-notice .text-button { padding: 3px 0; color: #7690bf; font-size: 10px; }
 @media(max-width: 780px) { body[data-page='settings'] .settings-control-stack { justify-content: flex-start; min-width: 100%; } body[data-page='settings'] .settings-text-input, body[data-page='settings'] .settings-select { flex: 1 1 220px; min-width: 0; } }
+
+.app-update-progress { margin-top: 12px; min-width: 0; color: #45618e; font-size: 12px; line-height: 1.6; }
+.app-update-progress-label { display: flex; justify-content: space-between; gap: 10px; }
+.app-update-progress progress { display: block; appearance: none; width: 100%; height: 8px; margin: 7px 0; overflow: hidden; border: 0; border-radius: 8px; background: #e0e8fa; accent-color: #4276f6; }
+.app-update-progress progress::-webkit-progress-bar { background: #e0e8fa; border-radius: 8px; }
+.app-update-progress progress::-webkit-progress-value { background: linear-gradient(90deg,#4aa9ff,#4267ef); border-radius: 8px; }
+.app-update-progress-size { color: #7890ba; font-variant-numeric: tabular-nums; }
+.update-status-row > div:first-child { flex: 1; min-width: 0; }
+.app-update-notice .app-update-progress { font-size: 10px; }

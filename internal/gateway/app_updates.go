@@ -106,7 +106,15 @@ type AppUpdater struct {
 func NewAppUpdater(ctx context.Context, store *Store, network *Network, version string, supported bool, launch func(string) error, changed func()) *AppUpdater {
 	client := network.Client(0)
 	client.CheckRedirect = updateRedirect
-	return &AppUpdater{ctx: ctx, store: store, http: client, apiBase: "https://api.github.com", launch: launch, changed: changed, status: AppUpdateStatus{CurrentVersion: version, Status: "idle", Supported: supported}}
+	updater := &AppUpdater{ctx: ctx, store: store, http: client, apiBase: "https://api.github.com", launch: launch, changed: changed, status: AppUpdateStatus{CurrentVersion: version, Status: "idle", Supported: supported}}
+	// Keep a failed post-exit installation visible on the next launch.
+	raw, err := os.ReadFile(filepath.Join(store.Dir, "temp", "updates", "update-result.json"))
+	var result struct{ Status, Error string }
+	if err == nil && json.Unmarshal(raw, &result) == nil && result.Status == "error" {
+		updater.status.Status = "error"
+		updater.status.Error = "上次自动安装未完成，现有数据已保留；可重新检查更新。详情：" + result.Error
+	}
+	return updater
 }
 func updateRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= 5 {
@@ -160,7 +168,9 @@ func (u *AppUpdater) Start() {
 			return
 		case <-timer.C:
 		}
-		u.Check()
+		if u.Snapshot().Error == "" {
+			u.Check()
+		}
 		ticker := time.NewTicker(6 * time.Hour)
 		defer ticker.Stop()
 		for {
@@ -424,7 +434,7 @@ func (u *AppUpdater) Install() error {
 			}
 		}
 		u.mu.Lock()
-		u.busy = false
+		u.busy = e == nil // A successful handoff stays locked until the application exits.
 		if e != nil {
 			u.status.Status = "error"
 			u.status.Error = u.safeError(e)
@@ -517,7 +527,7 @@ func (u *AppUpdater) download(release updateRelease) (string, error) {
 			if time.Since(lastProgress) >= 250*time.Millisecond {
 				u.mu.Lock()
 				u.status.Downloaded = count
-				u.status.Progress = int(count * 100 / release.Setup.Size)
+				u.status.Progress = int(min(count*100/release.Setup.Size, 100))
 				u.mu.Unlock()
 				u.emit()
 				lastProgress = time.Now()
@@ -537,15 +547,15 @@ func (u *AppUpdater) download(release updateRelease) (string, error) {
 	if e != nil {
 		return "", e
 	}
+	if count != release.Setup.Size {
+		return "", errors.New("安装包下载不完整，请重试")
+	}
 	u.mu.Lock()
 	u.status.Status = "verifying"
 	u.status.Downloaded = count
 	u.status.Progress = 100
 	u.mu.Unlock()
 	u.emit()
-	if count != release.Setup.Size {
-		return "", errors.New("安装包下载不完整，请重试")
-	}
 	if hex.EncodeToString(hash.Sum(nil)) != expected {
 		return "", errors.New("安装包 SHA256 校验失败，已停止更新并删除下载文件")
 	}

@@ -5,7 +5,7 @@ Unicode true
 !include "x64.nsh"
 !include "..\..\build\cache\webview2-payload.nsh"
 !ifndef VERSION
- !define VERSION "0.4.12"
+ !define VERSION "0.4.13"
 !endif
 !define PRODUCT "My Gateway"
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MyGatewayGo"
@@ -155,6 +155,8 @@ Section "My Gateway" Main
  File "..\..\build\bin\runtime\LICENSE.node.txt"
  File "..\..\build\bin\runtime\webview2-manifest.json"
  !insertmacro InstallWebView2
+ ; Upgrades never package, delete, or recreate user databases, keys or scripts.
+ ; CreateDirectory is a no-op when the existing data directory is present.
  CreateDirectory "$INSTDIR\data"
  SetOutPath "$INSTDIR"
  WriteINIStr "$INSTDIR\mygateway-go.install" "Install" "Directory" "$INSTDIR"

@@ -1,0 +1,143 @@
+//go:build windows
+
+package desktop
+
+import (
+	"encoding/base64"
+	"encoding/binary"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"unicode/utf16"
+)
+
+func runUpdatePowerShell(t *testing.T, script string) []byte {
+	t.Helper()
+	encoded := utf16.Encode([]rune(script + "\nexit 0\n"))
+	raw := make([]byte, 2*len(encoded))
+	for i, value := range encoded {
+		binary.LittleEndian.PutUint16(raw[2*i:], value)
+	}
+	cmd := exec.CommandContext(t.Context(), "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", base64.StdEncoding.EncodeToString(raw))
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("PowerShell: %v\n%s", err, out)
+	}
+	return out
+}
+
+func TestUpdateRunnerWaitsAndUsesExactInstallDirectory(t *testing.T) {
+	for _, exitCode := range []int{0, 2} {
+		t.Run(fmt.Sprint(exitCode), func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "带空格 O'Brien $special & directory")
+			if err := os.MkdirAll(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			installer := filepath.Join(dir, "Setup.exe")
+			for _, file := range []string{installer, filepath.Join(dir, "MyGateway.exe")} {
+				if err := os.WriteFile(file, []byte("test fixture, never executed"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ready, result := filepath.Join(dir, "ready"), filepath.Join(dir, "result.json")
+			script, err := updateScript(installer, dir, ready, result, os.Getpid())
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Exercise the real PowerShell parser and runner, replacing only OS process calls.
+			// WaitForExit must happen before Setup, and Setup completion before restart.
+			harness := fmt.Sprintf(`
+$ErrorActionPreference='Stop'
+$script:parentWaited=$false
+$script:setupWaited=$false
+$script:calls=0
+function Get-Process {
+ $parent=[pscustomobject]@{Handle=1}
+ $parent | Add-Member ScriptMethod WaitForExit { param($timeout); $script:parentWaited=$true; return $true }
+ return $parent
+}
+function Start-Process {
+ param($FilePath,$ArgumentList,$WorkingDirectory,$WindowStyle,[switch]$PassThru)
+ $script:calls++
+ if ($script:calls -eq 1) {
+  if ($WindowStyle -ne 'Hidden') { throw 'Visible installer window' }
+  if (-not $script:parentWaited) { throw 'Installer started before parent exit' }
+  if ($ArgumentList -cne ('/S /D=' + $WorkingDirectory)) { throw 'Install directory was split or quoted' }
+  if (-not [IO.File]::Exists((Join-Path $WorkingDirectory 'ready'))) { throw 'Readiness not acknowledged' }
+  $setup=[pscustomobject]@{ExitCode=%d}
+  $setup | Add-Member ScriptMethod WaitForExit { $script:setupWaited=$true }
+  return $setup
+ }
+ if ($WindowStyle -ne 'Normal') { throw 'Application was not reopened visibly' }
+ if (-not $script:setupWaited) { throw 'Restarted before installer finished' }
+ if ($FilePath -cne (Join-Path $WorkingDirectory 'MyGateway.exe')) { throw 'Restart path changed' }
+}
+try {
+%s
+} catch { if (%d -eq 0) { throw } }
+if ($script:calls -ne 2) { throw "Wrong process count: $script:calls" }
+`, exitCode, script, exitCode)
+			runUpdatePowerShell(t, harness)
+			raw, err := os.ReadFile(result)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := `"status":"success"`
+			if exitCode != 0 {
+				want = `"status":"error"`
+			}
+			if !strings.Contains(string(raw), want) {
+				t.Fatalf("unexpected result: %s", raw)
+			}
+		})
+	}
+}
+
+func TestUpdateRunnerDoesNotInstallWhenParentCannotExit(t *testing.T) {
+	dir := t.TempDir()
+	installer := filepath.Join(dir, "Setup.exe")
+	for _, file := range []string{installer, filepath.Join(dir, "MyGateway.exe")} {
+		if err := os.WriteFile(file, []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result := filepath.Join(dir, "result.json")
+	script, err := updateScript(installer, dir, filepath.Join(dir, "ready"), result, os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	runUpdatePowerShell(t, `
+$ErrorActionPreference='Stop'
+function Get-Process {
+ $parent=[pscustomobject]@{Handle=1}
+ $parent | Add-Member ScriptMethod WaitForExit { return $false }
+ return $parent
+}
+$script:started=$false
+function Start-Process { $script:started=$true }
+try { `+script+` } catch { }
+if ($script:started) { throw 'Started a process despite parent exit timeout' }
+`)
+	raw, _ := os.ReadFile(result)
+	if !strings.Contains(string(raw), `"status":"error"`) {
+		t.Fatalf("missing failure result: %s", raw)
+	}
+}
+
+func TestUpdateHelperFailureLeavesCallerRunning(t *testing.T) {
+	dir := t.TempDir()
+	if err := launchUpdateProcess(filepath.Join(dir, "missing.exe"), dir); err == nil {
+		t.Fatal("missing installer accepted")
+	}
+}
+
+func TestUpdateScriptRejectsInvalidPaths(t *testing.T) {
+	for _, path := range []string{"relative", "C:\\invalid\"directory", "C:\\invalid\ndirectory"} {
+		if _, err := updateScript(path, `C:\Apps`, `C:\ready`, `C:\result`, 1); err == nil {
+			t.Fatalf("accepted %q", path)
+		}
+	}
+}

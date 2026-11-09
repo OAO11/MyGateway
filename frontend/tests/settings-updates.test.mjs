@@ -54,3 +54,23 @@ test('a release check displays progress instead of the previous error',()=>{
  assert.match(view.render(),/正在检查 GitHub 新版本/);
  assert.doesNotMatch(view.render(),/previous failed check/);
 });
+
+
+test('download progress reports percentage and transferred size',()=>{
+ const {state,view}=settings('downloading',true);
+ Object.assign(state.appUpdate,{downloaded:5*1024*1024,total:20*1024*1024,progress:25});
+ const html=view.render();
+ assert.match(html,/<progress[^>]*value="25"[^>]*max="100"/);
+ assert.match(html,/25%/);
+ assert.match(html,/5.0 MB \/ 20.0 MB/);
+ assert.match(button(html,'check-app-update'),/disabled/);
+});
+
+test('verification and installation explain the active phase',()=>{
+ const {state,view}=settings('verifying',true);
+ assert.match(view.render(),/正在校验安装包/);
+ state.appUpdate.status='installing';
+ assert.match(view.render(),/正在安装更新/);
+ assert.match(view.render(),/自动重新打开/);
+ assert.doesNotMatch(view.render(),/data-action="install-app-update"/);
+});

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing version tag, for example v0.4.12'
+        description: 'Existing version tag, for example v0.4.13'
         required: true
         type: string
 
@@ -104,15 +104,22 @@ jobs:
             if ((Get-Item -LiteralPath (Join-Path $install 'MyGateway.exe')).VersionInfo.FileVersion -ne "$version.0") { throw 'Installed EXE version differs' }
           }
           Install-And-Check
-          $dataSentinel = Join-Path $install 'data\installer-verification.txt'
-          'Preserve application data during upgrade; delete it during uninstall.' | Set-Content -LiteralPath $dataSentinel -Encoding utf8
-          $dataHash = (Get-FileHash -LiteralPath $dataSentinel -Algorithm SHA256).Hash
+          $dataHashes = @{}
+          foreach ($relative in @('data\gateway.sqlite','data\gateway.sqlite-wal','data\encryption.key','data\script\custom.js','data\scripts\logs.sqlite','data\usage\chunks\request-log.sqlite','data\logs\desktop.log','data\profile\cache\entry','data\active-data.json')) {
+            $sentinel = Join-Path $install $relative
+            New-Item -ItemType Directory -Path (Split-Path -Parent $sentinel) -Force | Out-Null
+            "Existing user data must survive upgrade: $relative" | Set-Content -LiteralPath $sentinel -Encoding utf8
+            $dataHashes[$sentinel] = (Get-FileHash -LiteralPath $sentinel -Algorithm SHA256).Hash
+          }
           foreach ($folder in $folders) {
             Move-Item -LiteralPath (Join-Path $folder 'My Gateway.lnk') -Destination (Join-Path $folder 'My Gateway (Go).lnk')
           }
           Set-ItemProperty -LiteralPath $registration -Name DisplayName -Value 'My Gateway (Go)'
           Install-And-Check
-          if ((Get-FileHash -LiteralPath $dataSentinel -Algorithm SHA256).Hash -ne $dataHash) { throw 'Upgrade changed application data' }
+          ./scripts/verify-update-handoff.ps1 -SetupPath $setup -InstallDir $install -ExpectedVersion $version
+          foreach ($sentinel in $dataHashes.Keys) {
+            if ((Get-FileHash -LiteralPath $sentinel -Algorithm SHA256).Hash -ne $dataHashes[$sentinel]) { throw "Upgrade changed existing user data: $sentinel" }
+          }
           # Reject a mismatched installation marker before deleting any files.
           $marker = Join-Path $install 'mygateway-go.install'
           $originalMarker = [IO.File]::ReadAllBytes($marker)
@@ -171,11 +178,13 @@ jobs:
           $notes = @(
             '## Changes',
             '',
-            '- Start individual and batch client updates directly without a confirmation dialog.',
-            '- Show a circular progress indicator beside each updating client.',
-            '- Lock configuration and uninstall controls immediately and restore them after completion or failure.',
-            '- Keep update failures and retry actions in the client card.',
-            '- In-place updates preserve the existing database, providers, encrypted API keys and request history.'
+            '- Show live installer download percentage and transferred size in Settings and the update notice.',
+            '- Wait for a ready update helper and actual application exit before installing into the original directory.',
+            '- Reopen My Gateway automatically and retain installation errors for recovery.',
+            '- Preserve provider settings, encryption keys, custom scripts, usage history and global logs during upgrades.',
+            '- Verify the production update helper, silent Setup, relaunch and data preservation on Windows CI.',
+            '',
+            'Existing v0.4.12 installations use the old updater. If the app closes without updating, install this Setup once into the existing directory without uninstalling first.'
           )
           $notes | Set-Content -LiteralPath build/release-notes.md -Encoding utf8
           gh release create $env:RELEASE_TAG $setup release/SHA256SUMS.txt --verify-tag --latest --title "My Gateway $env:RELEASE_TAG" --notes-file build/release-notes.md

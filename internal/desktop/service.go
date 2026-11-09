@@ -90,6 +90,8 @@ func (s *Service) ServiceStartup(ctx context.Context, options application.Servic
 			if e != nil {
 				return e
 			}
+			// The helper acknowledges readiness and waits for this process to exit.
+			// ServiceShutdown flushes the databases and stops scripts before installation.
 			if e = launchUpdateProcess(candidate, installDir); e != nil {
 				return e
 			}

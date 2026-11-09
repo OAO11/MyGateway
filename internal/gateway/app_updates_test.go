@@ -1,11 +1,18 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -242,5 +249,151 @@ func TestUpdateCredentialsSavedButInaccessibleReleaseMessage(t *testing.T) {
 	}
 	if updater.preferences().TokenCipher != cipher {
 		t.Fatal("blank save changed the existing credential")
+	}
+}
+
+func TestUpdateDownloadProgressVerificationAndHandoff(t *testing.T) {
+	for _, mode := range []string{"success", "corrupt", "truncated", "launch-failure"} {
+		t.Run(mode, func(t *testing.T) {
+			payload := bytes.Repeat([]byte("installer payload"), 32768)
+			digest := fmt.Sprintf("%x", sha256.Sum256(payload))
+			name := "My-Gateway-Setup-0.4.13-win-x64.exe"
+			started, finish := make(chan struct{}), make(chan struct{})
+			updater, changed := credentialTestUpdater(t, func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/2"):
+					checksum := digest
+					if mode == "corrupt" {
+						checksum = strings.Repeat("0", 64)
+					}
+					fmt.Fprintf(w, "%s  %s\n", checksum, name)
+				case strings.HasSuffix(r.URL.Path, "/1"):
+					// Flush a partial response, then wait for the observed intermediate progress.
+					w.Write(payload[:128<<10])
+					w.(http.Flusher).Flush()
+					close(started)
+					select {
+					case <-finish:
+					case <-r.Context().Done():
+						return
+					}
+					if mode != "truncated" {
+						w.Write(payload[128<<10:])
+					}
+				default:
+					t.Errorf("unexpected request: %s", r.URL.Path)
+				}
+			})
+			var once sync.Once
+			releaseDownload := func() { once.Do(func() { close(finish) }) }
+			t.Cleanup(releaseDownload)
+			var launched atomic.Int32
+			updater.launch = func(path string) error {
+				launched.Add(1)
+				raw, err := os.ReadFile(path)
+				if err != nil || !bytes.Equal(raw, payload) {
+					t.Error("unverified or incomplete installer launched")
+				}
+				if updater.Snapshot().Status != "installing" {
+					t.Error("handoff did not enter installing")
+				}
+				if mode == "launch-failure" {
+					return errors.New("helper failed to start")
+				}
+				return nil
+			}
+			var statesMu sync.Mutex
+			var states []AppUpdateStatus
+			originalChanged := updater.changed
+			updater.changed = func() {
+				statesMu.Lock()
+				states = append(states, updater.Snapshot())
+				statesMu.Unlock()
+				originalChanged()
+			}
+			updater.release = &updateRelease{Version: "0.4.13", Setup: releaseAsset{ID: 1, Name: name, Size: int64(len(payload))}, Checksums: releaseAsset{ID: 2}}
+			updater.status.Available = true
+			if err := updater.Install(); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-started:
+			case <-time.After(5 * time.Second):
+				t.Fatal("download never started")
+			}
+			deadline := time.NewTimer(5 * time.Second)
+			defer deadline.Stop()
+			for updater.Snapshot().Downloaded == 0 {
+				select {
+				case <-changed:
+				case <-deadline.C:
+					t.Fatal("no intermediate download progress")
+				}
+			}
+			status := updater.Snapshot()
+			if status.Status != "downloading" || status.Downloaded <= 0 || status.Downloaded >= status.Total || status.Progress <= 0 || status.Progress >= 100 {
+				t.Fatalf("invalid intermediate progress: %+v", status)
+			}
+			if err := updater.Install(); err == nil {
+				t.Error("parallel installation accepted")
+			}
+			releaseDownload()
+			updater.tasks.Wait()
+			status = updater.Snapshot()
+			if mode == "success" {
+				if status.Status != "installing" || status.Progress != 100 || status.Downloaded != int64(len(payload)) {
+					t.Fatalf("bad final state: %+v", status)
+				}
+				if updater.Check() {
+					t.Error("check accepted after successful installation handoff")
+				}
+			} else {
+				if status.Status != "error" || status.Error == "" {
+					t.Fatalf("missing update failure: %+v", status)
+				}
+				if updater.busy {
+					t.Error("failed update did not unlock retry")
+				}
+			}
+			wantLaunches := int32(1)
+			if mode == "corrupt" || mode == "truncated" {
+				wantLaunches = 0
+			}
+			if launched.Load() != wantLaunches {
+				t.Fatalf("unexpected installer launches: %d", launched.Load())
+			}
+			statesMu.Lock()
+			defer statesMu.Unlock()
+			verified := false
+			for _, s := range states {
+				if s.Status == "verifying" {
+					verified = true
+				}
+			}
+			if mode != "truncated" && !verified {
+				t.Error("verification stage not emitted")
+			}
+			if wantLaunches == 0 {
+				files, _ := filepath.Glob(filepath.Join(updater.store.Dir, "temp", "updates", "update-*"))
+				if len(files) != 0 {
+					t.Errorf("failed download left staging files: %v", files)
+				}
+			}
+		})
+	}
+}
+
+func TestUpdateRestoresPostExitFailure(t *testing.T) {
+	updater, _ := credentialTestUpdater(t, http.NotFound)
+	root := filepath.Join(updater.store.Dir, "temp", "updates")
+	if err := os.MkdirAll(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "update-result.json"), []byte(`{"status":"error","error":"installing: Setup failed with exit code 2"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	restored := NewAppUpdater(t.Context(), updater.store, NewNetwork(updater.store), "0.4.13", true, nil, nil)
+	if status := restored.Snapshot(); status.Status != "error" || !strings.Contains(status.Error, "exit code 2") {
+		t.Fatalf("post-exit failure lost: %+v", status)
 	}
 }
