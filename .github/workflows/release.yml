@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing version tag, for example v0.4.13'
+        description: 'Existing version tag, for example v0.4.14'
         required: true
         type: string
 
@@ -111,6 +111,8 @@ jobs:
             "Existing user data must survive upgrade: $relative" | Set-Content -LiteralPath $sentinel -Encoding utf8
             $dataHashes[$sentinel] = (Get-FileHash -LiteralPath $sentinel -Algorithm SHA256).Hash
           }
+          $dataSentinel = Join-Path $install 'data\gateway.sqlite'
+          $dataHash = $dataHashes[$dataSentinel]
           foreach ($folder in $folders) {
             Move-Item -LiteralPath (Join-Path $folder 'My Gateway.lnk') -Destination (Join-Path $folder 'My Gateway (Go).lnk')
           }
