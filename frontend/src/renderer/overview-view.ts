@@ -1,6 +1,8 @@
 import {visibleClientIds, CLIENT_LABELS} from '../core/client-registry.ts';
 import {routesFor} from '../core/routing.ts';
-import {clientUpdateView, clientUpdateAllView} from './client-update-view.ts';
+import {clientUpdateView, clientUpdateAllView, clientUpdateProgress} from './client-update-view.ts';
+
+import {clientUpdating} from '../core/client-update-state.ts';
 
 // Local vector artwork stays sharp at Windows display scaling levels.
 const shapes = {
@@ -24,15 +26,15 @@ export function createOverviewView({getState, esc, icon, clientLogo, syncBadge, 
   const detected = state.clientsDetected?.[client];
   const version = detected?.version || (detected?.installed === false ? '尚未安装' : '正在检测…');
   const mode = client === 'opencode' ? '独立供应商' : config.mode === 'aggregate' ? '聚合模式' : '直连模式';
-  const update = clientUpdateView(client, state, esc);
+  const update = clientUpdateView(client, state, esc),locked=clientUpdating(state,client);
   return `<article class="client-card" data-client-card="${client}" aria-label="${CLIENT_LABELS[client]}">
-   <div class="client-top">${clientLogo(client)}<div class="client-name">${CLIENT_LABELS[client]}<small>${esc(version)}</small></div>${syncBadge(client)}</div>
-   ${update || `<div class="client-update client-update-missing"><div class="client-update-message"><span>${detected?.installed === false ? '安装客户端，开始使用你的模型' : '正在检测本机客户端…'}</span></div><div class="client-update-actions"><button type="button" class="text-button" data-action="page" data-page="clients">${detected?.installed === false ? '前往安装' : '管理客户端'} ${icon('arrow')}</button></div></div>`}
+   <div class="client-top">${clientLogo(client)}<div class="client-name">${CLIENT_LABELS[client]}${clientUpdateProgress(client,state,esc)}<small>${esc(version)}</small></div>${syncBadge(client)}</div>
+   ${update || (locked?'':`<div class="client-update client-update-missing"><div class="client-update-message"><span>${detected?.installed === false ? '安装客户端，开始使用你的模型' : '正在检测本机客户端…'}</span></div><div class="client-update-actions"><button type="button" class="text-button" data-action="page" data-page="clients">${detected?.installed === false ? '前往安装' : '管理客户端'} ${icon('arrow')}</button></div></div>`)}
    <dl class="client-body">
     <div class="client-detail"><dt>${icon('grid')}路由模式</dt><dd>${mode}${icon('arrow')}</dd></div>
     <div class="client-detail"><dt>${icon('layers')}可用模型</dt><dd>${routes.length ? routes.length + ' 个模型' : '尚未选择'}${icon('arrow')}</dd></div>
    </dl>
-   <div class="client-card-bottom"><code>/${client === 'opencode' ? 'models' : 'model'}</code><button type="button" class="text-button" data-action="page" data-page="clients">配置接入 ${icon('arrow')}</button></div>
+   <div class="client-card-bottom"><code>/${client === 'opencode' ? 'models' : 'model'}</code><button type="button" class="text-button" data-action="page" data-page="clients" ${locked?'disabled':''}>配置接入 ${icon('arrow')}</button></div>
   </article>`;
  }
 

@@ -38,6 +38,8 @@ jobs:
         run: |
           npm ci --prefix frontend --no-audit --no-fund
           if ($LASTEXITCODE -ne 0) { throw 'Frontend dependency installation failed' }
+          npm test --prefix frontend
+          if ($LASTEXITCODE -ne 0) { throw 'Frontend tests failed' }
           npm run build --prefix frontend
           if ($LASTEXITCODE -ne 0) { throw 'Frontend build failed' }
       - name: Check and compile the Windows application

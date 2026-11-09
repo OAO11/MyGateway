@@ -302,3 +302,14 @@ body[data-page='clients'] .client-app .client-config .config-path { margin-top: 
  #model-plaza .plaza-list-toolbar, #model-plaza .plaza-pagination { padding-inline: 15px; }
  #model-plaza .plaza-list-actions { gap: 10px; }
 }
+
+/* Client updates stay in the card while configuration is temporarily locked. */
+.client-app-identity > strong { display: flex; align-items: center; gap: 9px; }
+.client-update-progress { display: inline-flex; flex: 0 0 auto; width: 23px; height: 23px; align-items: center; justify-content: center; margin-left: 8px; vertical-align: middle; border-radius: 50%; background: #edf3ff; color: #3d6df5; }
+.client-app-identity .client-update-progress { margin-left: 0; }
+.client-update-progress > span { box-sizing: border-box; width: 17px; height: 17px; border: 2px solid #c8d6fa; border-top-color: currentColor; border-radius: 50%; animation: client-update-spin .85s linear infinite; }
+.client-config-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
+.client-config[inert] { opacity: .6; }
+.client-app-summary:disabled { cursor: default; }
+@keyframes client-update-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .client-update-progress > span { animation-duration: 2.5s; } }

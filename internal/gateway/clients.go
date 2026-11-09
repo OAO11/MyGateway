@@ -596,11 +596,50 @@ func npmArguments(app ApplicationInfo, preview ClientPreview) ([]string, error) 
 	}
 	return append(args, p.Package+"@"+preview.Version), nil
 }
-func (m *ClientManager) Execute(ctx context.Context, preview ClientPreview) (result M, err error) {
+
+// Update publishes progress before version lookup and keeps the operation lock
+// through installation verification. The click itself authorizes this update.
+func (m *ClientManager) Update(ctx context.Context, id string) (result M, err error) {
+	if _, err = applicationInfo(id); err != nil {
+		return nil, err
+	}
 	if !m.op.TryLock() {
 		return nil, errors.New("另一个客户端操作正在进行")
 	}
 	defer m.op.Unlock()
+	m.mu.Lock()
+	m.Operations[id] = M{"status": "updating", "operation": "update"}
+	m.mu.Unlock()
+	m.emit()
+	defer func() {
+		if err != nil {
+			m.mu.Lock()
+			m.Operations[id] = M{"status": "error", "operation": "updating", "error": err.Error()}
+			if m.Updates[id] == nil {
+				m.Updates[id] = M{}
+			}
+			m.Updates[id]["status"] = "error"
+			m.Updates[id]["error"] = err.Error()
+			m.mu.Unlock()
+		}
+		m.emit()
+	}()
+	preview, err := m.Prepare(ctx, id, "update")
+	if err != nil {
+		return nil, err
+	}
+	return m.execute(ctx, preview)
+}
+
+func (m *ClientManager) Execute(ctx context.Context, preview ClientPreview) (M, error) {
+	if !m.op.TryLock() {
+		return nil, errors.New("另一个客户端操作正在进行")
+	}
+	defer m.op.Unlock()
+	return m.execute(ctx, preview)
+}
+
+func (m *ClientManager) execute(ctx context.Context, preview ClientPreview) (result M, err error) {
 	app, e := applicationInfo(preview.Client)
 	if e != nil {
 		return nil, e

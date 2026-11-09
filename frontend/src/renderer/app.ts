@@ -4,7 +4,8 @@ import {query, queryAll} from "../dom.ts";
 import {createHistorySelects} from './history-select.ts';
 const providerSelects=createHistorySelects();
 import {mountCodeEditor} from './code-editor.ts';
-import {createClientApplicationsView}from'./client-applications-view.ts';
+import {createClientApplicationsView,clientManagementBusy}from'./client-applications-view.ts';
+import {createClientUpdateController} from './client-update-controller.ts';
 import{createModelPlazaView}from'./model-plaza-view.ts';
 import{createSettingsView}from'./settings-view.ts';import{createProvidersView}from'./providers-view.ts';import{normalizeMenuOrder}from'../core/preferences.ts';
 import {CLIENT_LABELS,visibleClientIds}from'../core/client-registry.ts';
@@ -80,13 +81,14 @@ function heading(title,desc,buttons=''){return `<div class="page-heading">${titl
 const providersView=createProvidersView({getState:()=>state,esc,icon,heading,empty});
 const providerSorting=mountProviderSorting({root:query('#content'),getOrder:()=>state.providers.map(provider=>provider.id),save:order=>api('saveProviderOrder',order),onSaved:()=>toast('供应商顺序已保存'),onError:error=>toast(error.message,true),onSettled:()=>refresh(),onCancel:()=>render()});
 const providerTable=providers=>providersView.table(providers);
-const overviewView=createOverviewView({getState:()=>state,esc,icon,clientLogo,syncBadge,providerTable});
+const clientUpdates=createClientUpdateController({getState:()=>state,invoke:api,refresh:()=>refresh(),onChange:()=>render()});
+const overviewView=createOverviewView({getState:()=>clientUpdates.snapshot(),esc,icon,clientLogo,syncBadge,providerTable});
 function overview(){return overviewView.render();}
 function providersPage(){return providersView.render();}
 const modelPlazaView=createModelPlazaView({getState:()=>state,esc,icon,heading,storage:window.localStorage,toast});
 const clientRouting=createClientRoutingView({getState:()=>state,esc,icon});
-const clientApplications=createClientApplicationsView({getState:()=>state,esc,icon,routing:clientRouting,syncBadge});
-function clientsPage(){return heading('客户端','管理本机客户端的安装、版本与模型接入。',`<button class="button secondary" data-action="refresh-clients" ${clientScanRunning?'disabled':''}>${icon('refresh')}${clientScanRunning?'检测中…':'更新检测'}</button>`)+clientApplications.render();}
+const clientApplications=createClientApplicationsView({getState:()=>clientUpdates.snapshot(),esc,icon,routing:clientRouting,syncBadge});
+function clientsPage(){return heading('客户端','管理本机客户端的安装、版本与模型接入。',`<button class="button secondary" data-action="refresh-clients" ${clientScanRunning||clientManagementBusy(clientUpdates.snapshot())?'disabled':''}>${icon('refresh')}${clientScanRunning?'检测中…':'更新检测'}</button>`)+clientApplications.render();}
 const settingsView=createSettingsView({getState:()=>state,esc,heading,names,visibleClientIds,icon});
 function settingsPage(){return settingsView.render();}
 function renderUpdateNotice(){
@@ -164,8 +166,8 @@ document.addEventListener('click',e=>{const b=eventElement(e)?.closest<HTMLButto
  case 'toggle-client-config':clientApplications.toggle(b.dataset.client);break;
  case 'install-client':{const r=await api('installClient',b.dataset.client);if(!r.cancelled)toast(`已安装 ${names[b.dataset.client]} ${r.version}`);await refresh();break;}
  case 'uninstall-client':{const r=await api('uninstallClient',b.dataset.client);if(!r.cancelled)toast(r.remainingPath?'已卸载所选位置，检测到另一处安装':'已卸载 '+names[b.dataset.client]);await refresh();break;}
- case 'update-client':{const r=await api('updateClient',b.dataset.client);if(!r.cancelled)toast(`已更新 ${names[b.dataset.client]} 至 ${r.version}，请重启 CLI`);await refresh();break;}
- case 'update-all-clients':{const r=await api('updateAllClients');if(!r.cancelled)toast(`全部升级完成：成功 ${r.updated} 个，失败 ${r.failed} 个${r.failed?'，失败原因见客户端卡片':'，请重启 CLI'}`);await refresh();break;}
+ case 'update-client':await clientUpdates.run(b.dataset.client);break;
+ case 'update-all-clients':await clientUpdates.run();break;
  case 'client-error-details':await api('showClientErrorDetails',b.dataset.client);break;
  case 'check-updates':await api('checkClientUpdates');await refresh();break;
  case 'refresh-clients':if(clientScanRunning)break;clientScanRunning=true;render();try{const result=await api('refreshClients');await refresh();toast((result.newClients?.length?'发现新客户端：'+result.newClients.map(c=>names[c]).join('、')+'；':'客户端检测完成；')+'已检查 '+result.checked+' 个已安装客户端版本'+(result.failed?'，'+result.failed+' 个版本检查失败，可重新检测':''),!!result.failed);}finally{clientScanRunning=false;render();}break;

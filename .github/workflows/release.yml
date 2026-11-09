@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing version tag, for example v0.4.10'
+        description: 'Existing version tag, for example v0.4.11'
         required: true
         type: string
 
@@ -171,10 +171,10 @@ jobs:
           $notes = @(
             '## Changes',
             '',
-            '- Save encrypted GitHub update credentials while a background release check is running.',
-            '- Automatically retry with the latest saved credential and discard stale check results.',
-            '- Show credential saving status and distinguish missing credentials from inaccessible releases.',
-            '- Reject empty credentials and protect credential changes during update installation.',
+            '- Start individual and batch client updates directly without a confirmation dialog.',
+            '- Show a circular progress indicator beside each updating client.',
+            '- Lock configuration and uninstall controls immediately and restore them after completion or failure.',
+            '- Keep update failures and retry actions in the client card.',
             '- In-place updates preserve the existing database, providers, encrypted API keys and request history.'
           )
           $notes | Set-Content -LiteralPath build/release-notes.md -Encoding utf8

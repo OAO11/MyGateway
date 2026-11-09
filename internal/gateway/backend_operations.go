@@ -323,6 +323,9 @@ func (b *Backend) saveScript(ctx context.Context, input M) (any, error) {
 	return result, nil
 }
 func (b *Backend) manageClient(ctx context.Context, id, operation string) (any, error) {
+	if operation == "update" {
+		return b.Clients.Update(ctx, id)
+	}
 	preview, e := b.Clients.Prepare(ctx, id, operation)
 	if e != nil {
 		return nil, e
@@ -345,48 +348,38 @@ func (b *Backend) manageClient(ctx context.Context, id, operation string) (any, 
 }
 func (b *Backend) updateAll(ctx context.Context) (any, error) {
 	_, updates, _, _, _ := b.Clients.Snapshot()
-	previews := []ClientPreview{}
-	details := []string{}
+	targets := []string{}
 	for _, app := range Applications {
 		u := updates[app.ID]
-		if u["canUpdate"] != true || !slices.Contains([]string{"available", "error"}, str(u["status"])) {
-			continue
+		if u["canUpdate"] == true && slices.Contains([]string{"available", "error"}, str(u["status"])) {
+			targets = append(targets, app.ID)
 		}
-		p, e := b.Clients.Prepare(ctx, app.ID, "update")
-		if e != nil {
-			return nil, e
-		}
-		previews = append(previews, p)
-		details = append(details, app.Label+"："+str(u["currentVersion"])+" → "+p.Version+"\n"+p.Plan.Prefix)
 	}
-	if len(previews) == 0 {
+	if len(targets) == 0 {
 		return nil, errors.New("没有可在应用内升级的客户端，请先检查更新")
 	}
-	return b.confirm(ctx, M{"kind": "update", "title": fmt.Sprintf("全部升级 %d 个客户端？", len(previews)), "text": strings.Join(details, "\n\n"), "warning": "按本次确认的版本依次执行；单项失败会继续其他项。完成后请重启 CLI。", "confirmLabel": "全部升级"}, func(any) (any, error) {
-		b.Prompts.Progress("updating")
-		results := []M{}
-		updated, failed := 0, 0
-		for index, p := range previews {
-			b.Clients.mu.Lock()
-			b.Clients.Batch = M{"running": true, "total": len(previews), "completed": index, "currentClient": p.Client, "results": results}
-			b.Clients.mu.Unlock()
-			b.emit()
-			_, e := b.Clients.Execute(ctx, p)
-			r := M{"client": p.Client, "updated": e == nil}
-			if e != nil {
-				r["error"] = e.Error()
-				failed++
-			} else {
-				updated++
-			}
-			results = append(results, r)
-		}
+	results := []M{}
+	updated, failed := 0, 0
+	for index, id := range targets {
 		b.Clients.mu.Lock()
-		b.Clients.Batch = M{"running": false, "total": len(previews), "completed": len(previews), "results": results}
+		b.Clients.Batch = M{"running": true, "targets": targets, "total": len(targets), "completed": index, "currentClient": id, "results": results}
 		b.Clients.mu.Unlock()
 		b.emit()
-		return M{"updated": updated, "failed": failed, "results": results}, nil
-	})
+		_, e := b.Clients.Update(ctx, id)
+		r := M{"client": id, "updated": e == nil}
+		if e != nil {
+			r["error"] = e.Error()
+			failed++
+		} else {
+			updated++
+		}
+		results = append(results, r)
+	}
+	b.Clients.mu.Lock()
+	b.Clients.Batch = M{"running": false, "targets": targets, "total": len(targets), "completed": len(targets), "results": results}
+	b.Clients.mu.Unlock()
+	b.emit()
+	return M{"updated": updated, "failed": failed, "results": results}, nil
 }
 func (b *Backend) importProviders(ctx context.Context) (any, error) {
 	selection, e := b.pick(ctx, "导入供应商（JSON，包含 Key）", "open", []string{"json"}, "", 4<<20)
