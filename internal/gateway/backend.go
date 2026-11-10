@@ -18,6 +18,7 @@ type DesktopHooks struct {
 	Changed         func()
 	Prompt          func(M)
 	ChooseDirectory func(string) (string, error)
+	ChooseFile      func(string, []string) (string, error)
 	OpenPath        func(string) error
 	Clipboard       func(string) error
 	Autostart       func(bool) error
@@ -258,7 +259,11 @@ func (b *Backend) pick(ctx context.Context, title, mode string, extensions []str
 	if st, e := os.Stat(dir); e != nil || !st.IsDir() {
 		dir = b.home
 	}
-	answer, e := b.Prompts.Request(ctx, M{"kind": "file", "title": title, "text": "选择本地文件和目录。", "confirmLabel": map[string]string{"open": "选择文件", "save": "保存文件"}[mode], "file": M{"mode": mode, "extensions": extensions, "directory": dir, "defaultName": defaultName}}, func(value any) (any, error) { return SelectFile(mode, extensions, maxBytes, value) })
+	text := "选择保存文件夹，并填写保存文件名。"
+	if mode == "open" {
+		text = "点击“选择文件…”直接选取文件，也可在下方列表中选择。"
+	}
+	answer, e := b.Prompts.Request(ctx, M{"kind": "file", "title": title, "text": text, "confirmLabel": map[string]string{"open": "选择文件", "save": "保存文件"}[mode], "file": M{"mode": mode, "extensions": extensions, "directory": dir, "defaultName": defaultName}}, func(value any) (any, error) { return SelectFile(mode, extensions, maxBytes, value) })
 	if e != nil {
 		return nil, e
 	}
@@ -282,7 +287,7 @@ func (b *Backend) Invoke(ctx context.Context, method string, payload any) (any, 
 	stop := context.AfterFunc(b.ctx, cancel)
 	defer stop()
 	// Prompt answers and reads use a separate path so a confirmation cannot deadlock the UI.
-	read := slices.Contains([]string{"getProviderKey", "snapshot", "usageQuery", "sessions", "scriptList", "scriptGet", "scriptLogs", "browseFiles", "chooseFileDirectory", "copySession", "openData", "scriptOpenDirectory", "showClientErrorDetails"}, method)
+	read := slices.Contains([]string{"getProviderKey", "snapshot", "usageQuery", "sessions", "scriptList", "scriptGet", "scriptLogs", "browseFiles", "chooseFileDirectory", "chooseFile", "copySession", "openData", "scriptOpenDirectory", "showClientErrorDetails"}, method)
 	if !read {
 		b.mutations.Lock()
 		defer b.mutations.Unlock()
@@ -326,13 +331,16 @@ func (b *Backend) Invoke(ctx context.Context, method string, payload any) (any, 
 			b.emit()
 			return r, e
 		})
-	case "browseFiles", "chooseFileDirectory":
+	case "browseFiles", "chooseFileDirectory", "chooseFile":
 		current := b.Prompts.View()
 		if current == nil || current["id"] != input["id"] || current["kind"] != "file" || current["phase"] != "ready" {
 			return nil, errors.New("文件选择窗口未打开")
 		}
 		if method == "browseFiles" {
 			return BrowseFiles(input, stringsOf(object(current["file"])["extensions"]))
+		}
+		if method == "chooseFile" {
+			return b.chooseFile(ctx, input, current)
 		}
 		if b.hooks.ChooseDirectory == nil {
 			return nil, errors.New("原生目录选择不可用")

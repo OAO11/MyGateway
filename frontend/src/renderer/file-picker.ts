@@ -1,5 +1,5 @@
 export function mountFilePicker(dialog,{getCurrent,onChange=()=>{}}){
- const $=id=>dialog.querySelector(id),box=$('#file-picker');let sequence=0,listing=null;
+ const $=id=>dialog.querySelector(id),box=$('#file-picker');let sequence=0,listing=null,choosingId=null;
  const error=text=>{$('#file-error').textContent=text;};
  const join=(directory,name)=>directory.replace(/[\\/]+$/,'')+'\\'+name;
  async function browse(directory,offset=0){
@@ -14,7 +14,10 @@ export function mountFilePicker(dialog,{getCurrent,onChange=()=>{}}){
     const button=document.createElement('button');button.type='button';button.className='file-entry';
     button.dataset.name=item.name;button.dataset.directory=String(item.directory);button.title=item.name;
     button.setAttribute('aria-label',(item.directory?'打开文件夹 ':'选择文件 ')+item.name);
-    if(!item.directory)button.setAttribute('aria-pressed','false');
+    if(!item.directory){
+     const selected=join(result.directory,item.name)===$('#file-path').value;
+     button.setAttribute('aria-pressed',String(selected));if(selected)button.classList.add('selected');
+    }
     const chevron=document.createElement('span');chevron.className='file-entry-chevron';chevron.textContent=item.directory?'▸':'';chevron.setAttribute('aria-hidden','true');
     const icon=document.createElement('span');icon.className='file-entry-icon';icon.setAttribute('aria-hidden','true');
     const name=document.createElement('span');name.className='file-entry-name';name.textContent=item.name;
@@ -50,16 +53,26 @@ export function mountFilePicker(dialog,{getCurrent,onChange=()=>{}}){
    $('#file-overwrite-label').hidden=state.file.mode!=='save';$('#file-path-label').firstChild.textContent=state.file.mode==='save'?'保存路径':'所选文件路径';
    $('#file-types').textContent='文件类型：'+state.file.extensions.map(extension=>'.'+extension).join(' / ');browse(state.file.directory);
   }
+  $('#file-choose-directory').textContent=state.file.mode==='open'?'选择文件…':'选择文件夹…';
   for(const input of box.querySelectorAll('input,button'))input.disabled=state.phase!=='ready';
+  $('#file-choose-directory').disabled=state.phase!=='ready'||choosingId===state.id;
   $('#file-prev').disabled=state.phase!=='ready'||!listing||listing.offset===0;
   $('#file-next').disabled=state.phase!=='ready'||!listing||listing.offset+listing.entries.length>=listing.total;
  }
  $('#file-choose-directory').onclick=async()=>{
-  const state=getCurrent();if(state?.kind!=='file'||state.phase!=='ready')return;
+  const state=getCurrent();if(state?.kind!=='file'||state.phase!=='ready'||choosingId!==null)return;
+  choosingId=state.id;
   const button=$('#file-choose-directory');button.disabled=true;error('');
-  try{const result=await window.gateway.invoke('chooseFileDirectory',{id:state.id,directory:$('#file-directory').value});if(getCurrent()?.id===state.id&&!result.cancelled){$('#file-search').value='';await browse(result.directory);}}
+  try{
+   const result=await window.gateway.invoke(state.file.mode==='open'?'chooseFile':'chooseFileDirectory',{id:state.id,directory:$('#file-directory').value});
+   if(getCurrent()?.id===state.id&&getCurrent()?.phase==='ready'&&!result.cancelled){
+    sequence++;$('#file-search').value='';
+    if('path' in result)$('#file-path').value=result.path;
+    await browse(result.directory);
+   }
+  }
   catch(e){if(getCurrent()?.id===state.id)error(e.message);}
-  finally{button.disabled=getCurrent()?.phase!=='ready';}
+  finally{choosingId=null;button.disabled=getCurrent()?.phase!=='ready';}
  };
  $('#file-go').onclick=()=>browse($('#file-directory').value);
  $('#file-up').onclick=()=>{if(listing){$('#file-search').value='';browse(listing.parent);}};

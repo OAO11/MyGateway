@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -165,4 +166,43 @@ func WriteSelectedFile(selection FileSelection, data []byte) error {
 		return closeErr
 	}
 	return AtomicWrite(selection.Path, data)
+}
+
+// Use the active prompt's file types, never filters supplied by the renderer.
+// This only selects a path; SelectFile validates and reads it on confirmation.
+func (b *Backend) chooseFile(ctx context.Context, input, current M) (M, error) {
+	spec := object(current["file"])
+	if spec["mode"] != "open" {
+		return nil, errors.New("当前窗口不是文件导入窗口")
+	}
+	if b.hooks.ChooseFile == nil {
+		return nil, errors.New("原生文件选择不可用，请在下方列表中选择文件")
+	}
+	directory, err := safeLocalPath(str(input["directory"]), false)
+	if err != nil {
+		return nil, err
+	}
+	if info, err := os.Stat(directory); err != nil || !info.IsDir() {
+		return nil, errors.New("请选择有效的文件夹路径")
+	}
+	extensions := normalizedFileExtensions(stringsOf(spec["extensions"]))
+	selected, err := b.hooks.ChooseFile(directory, extensions)
+	if err != nil {
+		return nil, err
+	}
+	next := b.Prompts.View()
+	if selected == "" || ctx.Err() != nil || next == nil || next["id"] != current["id"] || next["phase"] != "ready" {
+		return M{"cancelled": true}, nil
+	}
+	path, err := safeLocalPath(selected, false)
+	if err != nil {
+		return nil, err
+	}
+	if !fileExtensionAllowed(path, extensions) {
+		return nil, errors.New("文件类型必须为 " + strings.Join(extensions, " / "))
+	}
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return nil, errors.New("请选择普通文件，不能选择文件夹")
+	}
+	return M{"cancelled": false, "path": path, "directory": filepath.Dir(path)}, nil
 }

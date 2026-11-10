@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing version tag, for example v0.4.16'
+        description: 'Existing version tag, for example v0.4.17'
         required: true
         type: string
 
@@ -180,11 +180,11 @@ jobs:
           $notes = @(
             '## Changes',
             '',
-            '- Recover interrupted installer downloads, including unexpected EOF, with up to three attempts and validated HTTP Range resume.',
-            '- Reconnect after 45 seconds without data; keep progress and show retry feedback instead of silently stalling.',
-            '- Restart safely when a server ignores Range, and reject incomplete, oversized or SHA256-mismatched installers.',
-            '- Offer a direct retry after failure and clean up incomplete downloads without touching existing user data.',
-            '- Preserve the existing install directory, providers, scripts, usage statistics, logs and encryption keys.',
+            '- Show a native file picker for imports so JavaScript files are visible and selectable, including .js and .cjs scripts.',
+            '- Fill the selected file path and highlight it in the import dialog; keep folder selection for save operations.',
+            '- Handle cancellation, repeated clicks and stale dialog results without replacing the current selection.',
+            '- Keep file type, size and path validation, and leave the original imported script unchanged.',
+            '- Preserve resumable application updates and existing providers, scripts, usage statistics, logs and encryption keys.',
             '',
             'If an older installed version still cannot download the update, download this Setup from Releases and install over the existing directory. Do not uninstall first.'
           )

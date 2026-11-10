@@ -56,6 +56,19 @@ func (s *Service) ServiceStartup(ctx context.Context, options application.Servic
 			}
 			return dialog.PromptForSingleSelection()
 		},
+		ChooseFile: func(dir string, extensions []string) (string, error) {
+			dialog := s.app.Dialog.OpenFile().SetTitle("选择要导入的文件").CanChooseFiles(true).CanChooseDirectories(false).CanCreateDirectories(false).AttachToWindow(s.window)
+			if filepath.IsAbs(dir) {
+				dialog.SetDirectory(dir)
+			}
+			patterns := make([]string, len(extensions))
+			for i, extension := range extensions {
+				patterns[i] = "*." + extension
+			}
+			filter := strings.Join(patterns, ";")
+			dialog.AddFilter("支持的文件 ("+filter+")", filter)
+			return dialog.PromptForSingleSelection()
+		},
 		OpenPath: func(path string) error { return s.app.Browser.OpenFile(path) },
 		Clipboard: func(text string) error {
 			if !s.app.Clipboard.SetText(text) {
