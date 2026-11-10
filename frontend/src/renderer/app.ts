@@ -1,3 +1,4 @@
+import {createRefreshController,backgroundViewKey} from './refresh-controller.ts';
 import './session-transcript.css';
 import {appUpdateBusy,renderAppUpdateProgress} from './app-update-view.ts';
 import type {GatewayMethod, MethodResult, AppSnapshot} from "../contracts.ts";
@@ -67,6 +68,7 @@ const icons={
 const icon=name=>`<i>${svg(name)}</i>`;const svg=name=>`<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]||icons.grid}</svg>`;
 function hydrateIcons(){queryAll('[data-icon]').forEach(e=>e.innerHTML=svg(e.dataset.icon));}
 const $=query;const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let renderedViewKey='',renderedPage='',sessionsStatusKey='';
 let state:AppSnapshot;let page='overview',draft=null,search='',toastTimer,clientSetupTarget=null;const names=CLIENT_LABELS;
 const pageNames={sessions:'会话记录',overview:'工作台',providers:'供应商',models:'模型广场',clients:'客户端',scripts:'自定义脚本',usage:'用量统计','global-logs':'全局日志',settings:'设置与备份'};
 function api<K extends GatewayMethod>(method:K,payload?:unknown):Promise<MethodResult<K>> {return window.gateway.invoke(method,payload);}
@@ -118,9 +120,27 @@ function render(){
  // Session alerts share the bounded header; multiple warnings cannot squeeze the list out of the window.
  content.innerHTML=page==='sessions'?sessionsView.render(notices):page==='usage'?usageView.render(state.runtime.usage,notices):page==='global-logs'?globalLogsView.render(state.runtime.usage,notices):notices+({overview,providers:providersPage,models:()=>modelPlazaView.render(),clients:clientsPage,scripts:()=>scriptsView.render(),settings:settingsPage}[page]());
  hydrateIcons();settingsView.restoreControls(content,page==='settings');clientRouting.restore();if(page==='providers')providersView.restoreViewport(content);if(page==='sessions')sessionsView.restoreViewport(content);if(page==='usage')usageView.restoreViewport(content);if(page==='global-logs')globalLogsView.restoreViewport(content);if(page==='scripts')scriptsView.restoreViewport(content);if(page==='models')modelPlazaView.restoreViewport(content);
+ renderedPage=page;renderedViewKey=backgroundViewKey(state,page);
 }
-async function refresh({live=false}={}){state=await api('snapshot');if(page==='sessions')await sessionsView.refresh();if(page==='usage')await usageView.refresh({live:true});if(page==='global-logs')await globalLogsView.refresh({live});if(page==='scripts')await scriptsView.refresh(state.providers,{live:true});// Keep the active port field intact while background snapshots update.
-renderUpdateNotice();if(!$('#provider-dialog').open&&!(page==='settings'&&['gateway-port','network-mode','network-mode-trigger','network-proxy','github-update-token'].includes((document.activeElement as HTMLElement)?.id)))render();}
+const refreshController=createRefreshController({refresh:refreshCurrent,onError:error=>toast(error.message,true),isHidden:()=>document.hidden});
+function refresh(options={}){return refreshController.run(options);}
+async function refreshCurrent({live=false}={}){
+ const target=page,next=await api('snapshot');state=next;renderUpdateNotice();
+ if(target!==page)return;
+ if(live&&document.hidden){refreshController.notify();return;}
+ const key=backgroundViewKey(state,target);
+ const needsRender=!live||renderedPage!==target||key!==renderedViewKey||['usage','global-logs','scripts'].includes(target);
+ if(!needsRender)return;
+ if(target==='sessions'){
+  const statusKey=JSON.stringify(state.sessionStatus);
+  if(!live||statusKey!==sessionsStatusKey){await sessionsView.refresh();sessionsStatusKey=statusKey;}
+ }
+ if(target==='usage')await usageView.refresh({live:true});
+ if(target==='global-logs')await globalLogsView.refresh({live});
+ if(target==='scripts')await scriptsView.refresh(state.providers,{live:true});
+ if(target!==page)return;
+ if(!$('#provider-dialog').open&&!(page==='settings'&&['gateway-port','network-mode','network-mode-trigger','network-proxy','github-update-token'].includes((document.activeElement as HTMLElement)?.id)))render();
+}
 function openProvider(id: string = undefined,client='codex',chooseModels=false){clientSetupTarget=chooseModels?client:null;draft=id?structuredClone(state.providers.find(p=>p.id===id)):{name:'',kind:'custom',baseUrl:'',authMode:'bearer',protocols:['responses','messages','chat'],models:[],enabled:true};draft.models=draft.models.map(prepareModelLimits);const f=$('#provider-form');providerSelects.reset();f.reset();formField(f,"name").value=draft.name;formField(f,"baseUrl").value=draft.baseUrl;formField(f,"authMode").value=draft.authMode;for(const p of ['responses','messages','chat'])formField(f,p).checked=draft.protocols.includes(p);resetProviderKey();formField(f,"key").value='';formField(f,"key").placeholder=draft.hasKey?'已加密保存，留空不更换 Key':'sk-…（仅在本机加密保存）';$('#provider-title').textContent=id?'编辑供应商':'添加供应商';$('#form-error').textContent='';modelEditor.load();$('#provider-dialog').showModal();providerSelects.restore(f,'provider');hydrateIcons();formField(f,'name').focus({preventScroll:true});f.querySelector<HTMLElement>('.dialog-scroll').scrollTo({top:0,left:0,behavior:'instant'});$('#provider-dialog').scrollTop=0;if(chooseModels&&id)action(()=>modelEditor.openPicker());}
 function resetProviderKey(){const input=query('#provider-api-key');input.type='password';input.value='';const button=query('#provider-key-toggle');button.setAttribute('aria-pressed','false');button.setAttribute('aria-label','显示 API Key');button.title='显示 API Key';button.innerHTML=icon('eye');}
 $('#provider-dialog').addEventListener('close',resetProviderKey);
@@ -196,7 +216,10 @@ function closeProvider(){modelEditor.close();$('#provider-dialog').close();draft
 $('#close-dialog').onclick=closeProvider;$('#cancel-dialog').onclick=closeProvider;$('#provider-dialog').addEventListener('cancel',()=>{modelEditor.close();draft=null;setTimeout(()=>refresh(),0);});
 const modelEditor=createModelEditor({getDraft:()=>draft,getState:()=>state,readDraft,api,toast,confirmAction,esc,icon});
 $('#provider-form').onsubmit=async e=>{e.preventDefault();$('#save-provider').disabled=true;$('#form-error').textContent='';try{const result=await api('saveProvider',readDraft());closeProvider();toast('供应商已保存；请在客户端页选择需要的模型');}catch(e){$('#form-error').textContent=e.message;}finally{$('#save-provider').disabled=false;}};
-let refreshTimer;window.gateway.onChange(()=>{if(['usage','scripts','global-logs'].includes(page)&&refreshTimer)return;clearTimeout(refreshTimer);refreshTimer=setTimeout(()=>{refreshTimer=null;refresh({live:true}).catch(e=>toast(e.message,true));},['usage','scripts','global-logs'].includes(page)?300:120);});
+window.gateway.onChange(()=>refreshController.notify());
+document.addEventListener('visibilitychange',()=>refreshController.visibilityChanged());
+window.addEventListener('pagehide',()=>refreshController.dispose());
+$('#content').addEventListener('toggle',event=>{if(page==='sessions')sessionsView.toggle(event.target);},true);
 const confirmationUI=mountActionConfirmation({onClosed:()=>{refresh().catch(e=>toast(e.message,true));}});
 scriptsView.initEditor();mountCodeEditor({confirmAction,toast});hydrateIcons();refresh().catch(e=>toast(e.message,true));
 

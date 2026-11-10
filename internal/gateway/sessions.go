@@ -569,6 +569,13 @@ type SessionManager struct {
 func NewSessionManager(ctx context.Context, paths SessionPaths) *SessionManager {
 	return &SessionManager{Paths: paths, ctx: ctx, data: SessionScan{Sessions: []Session{}, Groups: []M{}, Warnings: []string{}, Sources: []M{}}}
 }
+
+// Status is used by frequent UI snapshots; it must not copy the session catalogue.
+func (s *SessionManager) Status() M {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return M{"loading": s.data.Loading, "deleting": s.data.Deleting, "error": s.data.Error, "scannedAt": s.data.ScannedAt}
+}
 func (s *SessionManager) Snapshot() SessionScan {
 	s.mu.Lock()
 	defer s.mu.Unlock()

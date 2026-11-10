@@ -227,7 +227,7 @@ func (b *Backend) Snapshot() (M, error) {
 	checks, lastError, auto, migration := copyOf(b.checks), b.lastError, copyOf(b.autoState), copyOf(b.migration)
 	b.mu.RUnlock()
 	dataDir := b.Store.Dir
-	session := b.Sessions.Snapshot()
+	sessionStatus := b.Sessions.Status()
 	m["appUpdate"] = b.Updates.Snapshot()
 	m["providerChecks"] = checks
 	m["clientsDetected"] = detected
@@ -237,8 +237,8 @@ func (b *Backend) Snapshot() (M, error) {
 	m["clientUpdateBatch"] = batch
 	m["paths"] = b.Syncer.Paths
 	m["backups"] = backups
-	m["sessionStatus"] = M{"loading": session.Loading, "deleting": session.Deleting, "error": session.Error, "scannedAt": session.ScannedAt}
-	m["runtime"] = M{"running": b.Gateway.Running(), "lastError": lastError, "port": b.Store.Snapshot().Port, "startupReadyMs": b.readyMS, "tray": true, "encryption": "AES-256-GCM", "dataDir": dataDir, "autoSync": auto, "usage": b.Usage.Status(), "requestCount": b.Gateway.Count.Load(), "scripts": M{"instances": instances, "paused": paused, "logs": b.Logs.Status()}, "storage": M{"mode": "wails", "scriptDir": b.Registry.ScriptDir, "profileDir": filepath.Join(dataDir, "profile"), "sessionDir": filepath.Join(dataDir, "profile"), "tempDir": filepath.Join(dataDir, "temp"), "logsDir": filepath.Join(dataDir, "usage", "chunks"), "crashesDir": filepath.Join(dataDir, "logs"), "migration": migration}}
+	m["sessionStatus"] = sessionStatus
+	m["runtime"] = M{"running": b.Gateway.Running(), "lastError": lastError, "port": m["port"], "startupReadyMs": b.readyMS, "tray": true, "encryption": "AES-256-GCM", "dataDir": dataDir, "autoSync": auto, "usage": b.Usage.Status(), "requestCount": b.Gateway.Count.Load(), "scripts": M{"instances": instances, "paused": paused, "logs": b.Logs.Status()}, "storage": M{"mode": "wails", "scriptDir": b.Registry.ScriptDir, "profileDir": filepath.Join(dataDir, "profile"), "sessionDir": filepath.Join(dataDir, "profile"), "tempDir": filepath.Join(dataDir, "temp"), "logsDir": filepath.Join(dataDir, "usage", "chunks"), "crashesDir": filepath.Join(dataDir, "logs"), "migration": migration}}
 	return m, nil
 }
 func (b *Backend) confirm(ctx context.Context, view M, execute func(any) (any, error)) (any, error) {
@@ -287,7 +287,7 @@ func (b *Backend) Invoke(ctx context.Context, method string, payload any) (any, 
 	stop := context.AfterFunc(b.ctx, cancel)
 	defer stop()
 	// Prompt answers and reads use a separate path so a confirmation cannot deadlock the UI.
-	read := slices.Contains([]string{"getProviderKey", "snapshot", "usageQuery", "sessions", "scriptList", "scriptGet", "scriptLogs", "browseFiles", "chooseFileDirectory", "chooseFile", "copySession", "openData", "scriptOpenDirectory", "showClientErrorDetails"}, method)
+	read := slices.Contains([]string{"getProviderKey", "snapshot", "usageQuery", "sessions", "sessionTranscript", "scriptList", "scriptGet", "scriptLogs", "browseFiles", "chooseFileDirectory", "chooseFile", "copySession", "openData", "scriptOpenDirectory", "showClientErrorDetails"}, method)
 	if !read {
 		b.mutations.Lock()
 		defer b.mutations.Unlock()

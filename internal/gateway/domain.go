@@ -255,7 +255,9 @@ type Store struct {
 
 func (s *Store) Snapshot() State { s.mu.RLock(); defer s.mu.RUnlock(); return copyOf(s.state) }
 func (s *Store) Public() M {
-	m := mapOf(s.Snapshot())
+	s.mu.RLock()
+	m := mapOf(s.state)
+	s.mu.RUnlock()
 	delete(m, "gatewayToken")
 	updates := object(m["appUpdates"])
 	updates["hasToken"] = str(updates["tokenCipher"]) != ""

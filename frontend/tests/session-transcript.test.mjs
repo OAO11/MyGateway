@@ -30,7 +30,7 @@ test('opening shows loading immediately, supports filtering and retrying subsequ
  await view.handle(action('more'));assert.equal(lastPayload.cursor,'123');assert.match(view.render(),/读取暂时失败/);
  await view.handle(action('retry'));assert.equal(lastPayload.cursor,'123');assert.match(view.render(),/1 次失败/);assert.equal((view.render().match(/data-transcript-entry=/g)||[]).length,1);
  await view.handle(action('filter','dialogue'));assert.doesNotMatch(view.render(),/data-transcript-entry=/);assert.match(view.render(),/hello/);
- await view.handle(action('filter','tools'));assert.doesNotMatch(view.render(),/transcript-bubble/);assert.match(view.render(),/Process exited with code 1/);
+ await view.handle(action('filter','tools'));assert.doesNotMatch(view.render(),/transcript-bubble/);await view.handle(action('expand'));assert.match(view.render(),/Process exited with code 1/);
  view.input({id:'transcript-search',value:'no match'});assert.match(view.render(),/没有匹配的内容/);
  await view.handle(action('back'));assert.equal(view.active(),false);
 });
@@ -50,4 +50,15 @@ test('the session title and action button both open details and preserve list se
  const html=view.render();assert.equal((html.match(/data-session-action="view"/g)||[]).length,2);
  await view.handle({closest:selector=>selector==='[data-session-action]'?{dataset:{sessionAction:'view',sessionKey:session.key}}:null});assert.match(view.render(),/对话时间线/);
  await view.handle(action('back'));assert.match(view.render(),/当前目录/);assert.match(view.render(),/测试会话/);
+});
+
+
+test('collapsed tool bodies are generated only when opened and stay safe after filtering',async()=>{
+ const view=createSessionTranscriptView({esc,icon:()=>'',toast:()=>{},api:async()=>result([{id:'long',kind:'tool',name:'exec',input:'{"cmd":"test"}',output:'<script>unsafe()</script>'+('large output '.repeat(4000))}])});
+ await view.open(session);assert.ok(view.render().length<10000);assert.doesNotMatch(view.render(),/large output|unsafe/);
+ let body=null;const target={dataset:{transcriptEntry:'long'},open:true,matches:()=>true,querySelector:()=>body,insertAdjacentHTML:(_position,html)=>{body={html,remove:()=>{body=null;}};}};
+ view.toggle(target);assert.match(body.html,/&lt;script&gt;/);assert.doesNotMatch(body.html,/<script>/);assert.match(body.html,/large output/);
+ const same=body;view.toggle(target);assert.equal(body,same);
+ assert.match(view.render(),/large output/);target.open=false;view.toggle(target);assert.equal(body,null);assert.doesNotMatch(view.render(),/large output/);
+ view.input({id:'transcript-search',value:'large output'});assert.match(view.render(),/data-transcript-entry="long"/);assert.doesNotMatch(view.render(),/没有匹配的内容/);
 });

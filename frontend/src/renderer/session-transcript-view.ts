@@ -70,8 +70,8 @@ export function createSessionTranscriptView({api,esc,icon,toast,onChange=()=>{}}
     ${visible.map(entry=>{
      if(entry.kind==='event')return `<div class="transcript-event">${esc(entry.text)} <time>${esc(date(entry.time))}</time></div>`;
      if(entry.kind==='message')return `<article class="transcript-message ${entry.role==='user'?'is-user':'is-assistant'}"><div class="transcript-message-meta"><strong>${entry.role==='user'?'你':names[session.client]}</strong><time>${esc(date(entry.time))}</time>${entry.phase==='commentary'?'<span class="badge">执行过程</span>':''}</div><div class="transcript-bubble">${transcriptText(entry.text,esc)}</div></article>`;
-     const failed=['error','failed'].includes(entry.status),output=entry.output||'',input=entry.input||'';
-     return `<details class="transcript-tool ${failed?'is-error':''}" data-transcript-entry="${esc(entry.id)}" ${opened.has(entry.id)?'open':''}><summary><span class="transcript-tool-dot"></span><strong>${esc(entry.name||'工具输出')}</strong><span class="transcript-tool-status">${statusLabel(entry.status)}</span><time>${esc(date(entry.time))}</time></summary><div class="transcript-tool-body">${input?`<div class="transcript-code"><span>参数 / 命令</span><pre><code>${esc(prettyInput(input))}</code></pre></div>`:''}${output?`<div class="transcript-code"><span>输出结果</span><pre><code>${esc(output)}</code></pre></div>`:'<p class="transcript-muted">当前已加载记录中尚无输出。</p>'}${entry.truncated?'<p class="transcript-muted">内容较长，部分文本已截断。</p>':''}</div></details>`;
+     const failed=['error','failed'].includes(entry.status);
+     return `<details class="transcript-tool ${failed?'is-error':''}" data-transcript-entry="${esc(entry.id)}" ${opened.has(entry.id)?'open':''}><summary><span class="transcript-tool-dot"></span><strong>${esc(entry.name||'工具输出')}</strong><span class="transcript-tool-status">${statusLabel(entry.status)}</span><time>${esc(date(entry.time))}</time></summary>${opened.has(entry.id)?toolBody(entry):''}</details>`;
     }).join('')}
     ${!visible.length&&!loading&&!error?'<div class="transcript-empty">'+(entries.length?'没有匹配的内容。':'当前记录没有可展示的对话内容。')+'</div>':''}
     ${error?`<div class="transcript-load-error" role="alert">${esc(error)} ${button('retry','重试')}</div>`:''}
@@ -79,6 +79,19 @@ export function createSessionTranscriptView({api,esc,icon,toast,onChange=()=>{}}
    </div><footer class="transcript-footer">${icon('info')}<span>仅查看本地保存的消息与执行记录${hasMore?' · 还有后续记录，可继续加载':''}</span></footer>
    </section>
   </section>`;
+ }
+ function toolBody(entry){
+  const output=entry.output||'',input=entry.input||'';
+  return `<div class="transcript-tool-body">${input?`<div class="transcript-code"><span>参数 / 命令</span><pre><code>${esc(prettyInput(input))}</code></pre></div>`:''}${output?`<div class="transcript-code"><span>输出结果</span><pre><code>${esc(output)}</code></pre></div>`:'<p class="transcript-muted">当前已加载记录中尚无输出。</p>'}${entry.truncated?'<p class="transcript-muted">内容较长，部分文本已截断。</p>':''}</div>`;
+ }
+ function toggle(target){
+  if(!session||!target?.matches?.('details[data-transcript-entry]'))return false;
+  const id=target.dataset.transcriptEntry;
+  if(target.open){
+   opened.add(id);
+   if(!target.querySelector('.transcript-tool-body')){const entry=transcriptItems(entries).find(entry=>entry.id===id);if(entry)target.insertAdjacentHTML('beforeend',toolBody(entry));}
+  }else{opened.delete(id);target.querySelector('.transcript-tool-body')?.remove();}
+  return true;
  }
  async function handle(target){
   const button=target.closest('[data-transcript-action]');if(!button||button.disabled)return false;
@@ -93,6 +106,6 @@ export function createSessionTranscriptView({api,esc,icon,toast,onChange=()=>{}}
   }return true;
  }
  function input(target){if(target.id!=='transcript-search')return false;search=target.value;scrollTop=0;resetViewport=true;return true;}
- return {active,open,close,render,handle,input,capture,restore};
+ return {active,open,close,render,handle,input,capture,restore,toggle};
 }
 function prettyInput(value:string){try{return JSON.stringify(JSON.parse(value),null,2);}catch{return value;}}
