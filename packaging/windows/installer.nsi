@@ -5,7 +5,7 @@ Unicode true
 !include "x64.nsh"
 !include "..\..\build\cache\webview2-payload.nsh"
 !ifndef VERSION
- !define VERSION "0.4.22"
+ !define VERSION "0.4.23"
 !endif
 !define PRODUCT "My Gateway"
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MyGatewayGo"
@@ -162,6 +162,10 @@ Section "My Gateway" Main
  WriteINIStr "$INSTDIR\mygateway-go.install" "Install" "Directory" "$INSTDIR"
  WriteINIStr "$INSTDIR\mygateway-go.install" "Install" "Registered" "$RegisterMode"
  WriteUninstaller "$INSTDIR\Uninstall.exe"
+ ; Only recognized, inactive update cache is reclaimed; active helpers hold a lease.
+ ; The program resolves redirected data roots and never starts the desktop in this mode.
+ ExecWait '"$INSTDIR\MyGateway.exe" --cleanup-update-cache' $0
+
  ${If} $RegisterMode == "1"
   ; Remove the previous display name only when upgrading this registered install.
   ReadRegStr $0 HKCU "${REGKEY}" "InstallLocation"

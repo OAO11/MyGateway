@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing version tag, for example v0.4.22'
+        description: 'Existing version tag, for example v0.4.23'
         required: true
         type: string
 
@@ -83,7 +83,7 @@ jobs:
             $path = Join-Path build/bin/runtime/webview2 $file.Path
             if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $file.SHA256) { throw "WebView2 payload differs: $($file.Path)" }
           }
-      - name: Verify program update from v0.4.21, restart and rollback
+      - name: Verify program update from v0.4.22, restart and rollback
         timeout-minutes: 10
         env:
           GH_TOKEN: ${{ github.token }}
@@ -91,10 +91,10 @@ jobs:
         run: |
           $previous = Join-Path $env:RUNNER_TEMP 'previous-program-update'
           New-Item -ItemType Directory -Path $previous | Out-Null
-          gh release download v0.4.21 --pattern 'My-Gateway-Update-0.4.21-win-x64.zip' --pattern 'SHA256SUMS.txt' --dir $previous
+          gh release download v0.4.22 --pattern 'My-Gateway-Update-0.4.22-win-x64.zip' --pattern 'SHA256SUMS.txt' --dir $previous
           if ($LASTEXITCODE -ne 0) { throw 'Could not download the previous release for upgrade acceptance' }
-          $oldPackage = Join-Path $previous 'My-Gateway-Update-0.4.21-win-x64.zip'
-          $oldHash = ((Get-Content (Join-Path $previous 'SHA256SUMS.txt') | Where-Object { $_.EndsWith('  My-Gateway-Update-0.4.21-win-x64.zip') }) -split '  ')[0]
+          $oldPackage = Join-Path $previous 'My-Gateway-Update-0.4.22-win-x64.zip'
+          $oldHash = ((Get-Content (Join-Path $previous 'SHA256SUMS.txt') | Where-Object { $_.EndsWith('  My-Gateway-Update-0.4.22-win-x64.zip') }) -split '  ')[0]
           if ((Get-FileHash -LiteralPath $oldPackage -Algorithm SHA256).Hash -ne $oldHash) { throw 'Previous update checksum differs' }
           Expand-Archive -LiteralPath $oldPackage -DestinationPath (Join-Path $previous 'payload')
           $env:MYGATEWAY_UPDATE_ACCEPTANCE_PREVIOUS_EXE = (Resolve-Path -LiteralPath (Join-Path $previous 'payload/MyGateway.exe')).Path
@@ -133,8 +133,12 @@ jobs:
             if ((Get-Item -LiteralPath (Join-Path $install 'MyGateway.exe')).VersionInfo.FileVersion -ne "$version.0") { throw 'Installed EXE version differs' }
           }
           Install-And-Check
+          $oldCache = Join-Path $install 'data\temp\updates\update-101'
+          New-Item -ItemType Directory -Path (Join-Path $oldCache 'payload-101') -Force | Out-Null
+          'old Setup cache' | Set-Content -LiteralPath (Join-Path $oldCache 'My-Gateway-Setup-0.0.1-win-x64.exe')
+          'old extracted EXE' | Set-Content -LiteralPath (Join-Path $oldCache 'payload-101\MyGateway.exe')
           $dataHashes = @{}
-          foreach ($relative in @('data\gateway.sqlite','data\gateway.sqlite-wal','data\encryption.key','data\script\custom.js','data\scripts\logs.sqlite','data\usage\chunks\request-log.sqlite','data\logs\desktop.log','data\profile\cache\entry','data\active-data.json')) {
+          foreach ($relative in @('data\gateway.sqlite','data\gateway.sqlite-wal','data\encryption.key','data\script\custom.js','data\scripts\logs.sqlite','data\usage\chunks\request-log.sqlite','data\logs\desktop.log','data\profile\cache\entry','data\active-data.json','data\temp\unrelated\keep.txt')) {
             $sentinel = Join-Path $install $relative
             New-Item -ItemType Directory -Path (Split-Path -Parent $sentinel) -Force | Out-Null
             "Existing user data must survive upgrade: $relative" | Set-Content -LiteralPath $sentinel -Encoding utf8
@@ -147,6 +151,7 @@ jobs:
           }
           Set-ItemProperty -LiteralPath $registration -Name DisplayName -Value 'My Gateway (Go)'
           Install-And-Check
+          if (Test-Path -LiteralPath $oldCache) { throw 'Setup retained obsolete update packages' }
           ./scripts/verify-update-handoff.ps1 -SetupPath $setup -InstallDir $install -ExpectedVersion $version
           foreach ($sentinel in $dataHashes.Keys) {
             if ((Get-FileHash -LiteralPath $sentinel -Algorithm SHA256).Hash -ne $dataHashes[$sentinel]) { throw "Upgrade changed existing user data: $sentinel" }
@@ -211,13 +216,13 @@ jobs:
           $notes = @(
             '## Changes',
             '',
-            '- Reduce intermittent UI stalls by coalescing background events and serializing snapshot refreshes.',
-            '- Preserve provider, client and conversation pages when only unrelated request counters change; defer background refreshes while the window is hidden.',
-            '- Render long tool inputs and outputs only when expanded, while preserving conversation search and expand-all behavior.',
-            '- Avoid copying the entire session catalogue and duplicate configuration copies on each status refresh; keep transcript reads independent of mutation operations.',
-            '- Verify the small program update from v0.4.21, including restart, rollback and unchanged user data.',
+            '- Reclaim historical Setup downloads, program ZIPs, extracted executables and completed update records from the application update cache.',
+            '- Clean obsolete caches during Setup installation and in the background after application startup, including legacy temp and tmp directories.',
+            '- Keep at most one newer package for failed-install retry for up to seven days; reuse it only after checksum verification.',
+            '- Protect active downloads and update helpers with shared file leases; reject Windows reparse points and preserve unrelated temporary files and all user data.',
+            '- Verify updating from v0.4.22, restart, rollback, cache cleanup and unchanged data/runtime hashes.',
             '',
-            'From v0.4.18 or later, use Settings > Application updates to download the small program ZIP and restart into v0.4.22. Providers, custom scripts, usage statistics, logs, databases and encryption keys are preserved.',
+            'From v0.4.18 or later, use Settings > Application updates to download the small program ZIP and restart into v0.4.23. Providers, custom scripts, usage statistics, logs, databases and encryption keys are preserved.',
             '',
             'For v0.4.17 or earlier, install the full Setup into the original directory once. Do not uninstall first. Release assets include Setup, the program update ZIP, latest.json and SHA256SUMS.txt.'
           )

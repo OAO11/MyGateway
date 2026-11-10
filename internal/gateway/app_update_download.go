@@ -130,32 +130,33 @@ func (u *AppUpdater) downloadChecksums(ctx context.Context, asset releaseAsset) 
 	return
 }
 
-func (u *AppUpdater) download(release updateRelease) (string, error) {
+func (u *AppUpdater) download(release updateRelease) (string, *os.File, error) {
 	ctx, cancel := context.WithTimeout(u.ctx, 30*time.Minute)
 	defer cancel()
 	raw, err := u.downloadChecksums(ctx, release.Checksums)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	expected, err := checksumFor(raw, release.Setup.Name)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if (release.Setup.Digest != "" && release.Setup.Digest != "sha256:"+expected) || (release.SHA256 != "" && release.SHA256 != expected) {
-		return "", errors.New("GitHub 更新包摘要与校验文件不一致")
+		return "", nil, errors.New("GitHub 更新包摘要与校验文件不一致")
 	}
 	root := filepath.Join(u.store.Dir, "temp", "updates")
 	if _, err = safeLocalPath(root, true); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if err = os.MkdirAll(root, 0700); err != nil {
-		return "", err
+		return "", nil, err
 	}
+	_ = updatepack.CleanupCache(root, u.Snapshot().CurrentVersion)
 	// Installation can fail after a successful download. Recheck size and hash
 	// before reusing any retained package, including after an application restart.
 	entries, err := os.ReadDir(root)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	for _, entry := range entries {
 		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "update-") {
@@ -169,33 +170,44 @@ func (u *AppUpdater) download(release updateRelease) (string, error) {
 		if e != nil || !info.Mode().IsRegular() || info.Size() != release.Setup.Size {
 			continue
 		}
+		lease, e := updatepack.LeaseStage(filepath.Dir(cached))
+		if e != nil {
+			continue
+		}
 		u.mu.Lock()
 		u.status.Status = "verifying"
 		u.mu.Unlock()
 		u.emit()
 		digest, e := updatepack.HashFile(cached)
 		if err := ctx.Err(); err != nil {
-			return "", err
+			lease.Close()
+			return "", nil, err
 		}
 		if e == nil && digest == expected {
 			u.updateDownloadProgress(release.Setup.Size, release.Setup.Size, true)
-			return cached, nil
+			return cached, lease, nil
 		}
+		lease.Close()
 	}
 	dir, err := os.MkdirTemp(root, "update-")
 	if err != nil {
-		return "", err
+		return "", nil, err
+	}
+	lease, err := updatepack.LeaseStage(dir)
+	if err != nil {
+		return "", nil, err
 	}
 	complete := false
 	defer func() {
 		if !complete {
+			lease.Close()
 			_ = os.RemoveAll(dir)
 		}
 	}() // Newly-created child of the validated staging directory.
 	partial := filepath.Join(dir, release.Setup.Name+".partial")
 	file, err := os.OpenFile(partial, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	defer file.Close() // Close before cleanup on Windows, including all failure paths.
 	var count int64
@@ -205,7 +217,7 @@ func (u *AppUpdater) download(release updateRelease) (string, error) {
 		return attemptErr
 	})
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	u.mu.Lock()
 	u.status.Status = "verifying"
@@ -215,30 +227,31 @@ func (u *AppUpdater) download(release updateRelease) (string, error) {
 	u.mu.Unlock()
 	u.emit()
 	if err = file.Sync(); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if _, err = file.Seek(0, io.SeekStart); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	hash := sha256.New()
 	if _, err = io.Copy(hash, file); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if hex.EncodeToString(hash.Sum(nil)) != expected {
-		return "", errors.New("更新包 SHA256 校验失败，已停止更新并删除下载文件，请重试更新")
+		return "", nil, errors.New("更新包 SHA256 校验失败，已停止更新并删除下载文件，请重试更新")
 	}
 	if err = ctx.Err(); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if err = file.Close(); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	installer := filepath.Join(dir, release.Setup.Name)
 	if err = os.Rename(partial, installer); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	complete = true
-	return installer, nil
+	_ = updatepack.CleanupCache(root, u.Snapshot().CurrentVersion)
+	return installer, lease, nil
 }
 
 func (u *AppUpdater) downloadSetupAttempt(ctx context.Context, asset releaseAsset, file *os.File, offset int64) (count int64, err error) {

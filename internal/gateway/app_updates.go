@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"mygateway/internal/updatepack"
 )
 
 const updateRepository = "OAO11/MyGateway"
@@ -164,8 +166,24 @@ func (u *AppUpdater) Start() {
 		u.mu.Unlock()
 		return
 	}
-	u.tasks.Add(1)
+	u.tasks.Add(2)
 	u.mu.Unlock()
+	go func() {
+		defer u.tasks.Done()
+		// A restarted app can overlap the helper's final registration/exit.
+		for attempt := 0; attempt < 4; attempt++ {
+			timer := time.NewTimer(5 * time.Second)
+			select {
+			case <-u.ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+			for _, temporary := range []string{"temp", "tmp"} {
+				_ = updatepack.CleanupCache(filepath.Join(u.store.Dir, temporary, "updates"), u.Snapshot().CurrentVersion)
+			}
+		}
+	}()
 	go func() {
 		defer u.tasks.Done()
 		timer := time.NewTimer(5 * time.Second)
@@ -453,7 +471,10 @@ func (u *AppUpdater) Install() error {
 	u.emit()
 	go func() {
 		defer u.tasks.Done()
-		installer, e := u.download(release)
+		installer, lease, e := u.download(release)
+		if lease != nil {
+			defer lease.Close()
+		}
 		if e == nil {
 			u.mu.Lock()
 			u.status.Status = "installing"

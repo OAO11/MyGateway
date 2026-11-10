@@ -29,7 +29,7 @@ func TestProgramUpdateAcceptance(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			root := filepath.Join(t.TempDir(), "安装 O'Brien & gateway")
 			install := filepath.Join(root, "app")
-			stage := filepath.Join(root, "updates", "update-test")
+			stage := filepath.Join(root, "updates", "update-123456")
 			if err := os.MkdirAll(stage, 0700); err != nil {
 				t.Fatal(err)
 			}
@@ -217,15 +217,40 @@ function Start-Process {
 			}
 			// The helper exits shortly after writing the restart output; wait for its log
 			// handle to close before t.TempDir cleanup on Windows.
-			logPath := filepath.Join(stage, "helper-start.log")
 			for time.Now().Before(deadline) {
-				err := os.Rename(logPath, logPath+".done")
-				if err == nil {
+				err := updatepack.CleanupCache(filepath.Dir(stage), "0.0.0")
+				payloads, _ := filepath.Glob(filepath.Join(stage, "payload-*"))
+				if err == nil && len(payloads) == 0 {
 					break
 				}
 				time.Sleep(100 * time.Millisecond)
 			}
-			t.Log("verified production launch, wait, replacement/rollback, restart, and unchanged data/runtime hashes")
+			installedVersion := strings.TrimPrefix(strings.TrimSpace(string(wantVersion)), "My Gateway ")
+			if err := updatepack.CleanupCache(filepath.Dir(stage), installedVersion); err != nil {
+				t.Fatal(err)
+			}
+			if mode == "success" {
+				if _, err := os.Stat(stage); !os.IsNotExist(err) {
+					t.Fatal("successful update retained staging files", err)
+				}
+				if _, err := os.Stat(resultPath); !os.IsNotExist(err) {
+					t.Fatal("successful update retained its receipt", err)
+				}
+			} else {
+				if _, err := os.Stat(pack); err != nil {
+					t.Fatal("failed update lost its retry package", err)
+				}
+				payloads, _ := filepath.Glob(filepath.Join(stage, "payload-*"))
+				if len(payloads) != 0 {
+					t.Fatal("failed update retained extracted program", payloads)
+				}
+			}
+			for path, want := range preserved {
+				if hash, err := updatepack.HashFile(path); err != nil || hash != want {
+					t.Fatalf("cleanup changed %s: %v", path, err)
+				}
+			}
+			t.Log("verified production launch, wait, replacement/rollback, restart, cache cleanup, and unchanged data/runtime hashes")
 		})
 	}
 }

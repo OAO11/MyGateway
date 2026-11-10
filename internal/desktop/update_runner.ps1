@@ -31,6 +31,7 @@ function Invoke-GatewayUpdate {
  $backup = $null
  $incoming = $null
  $phase = 'preparing'
+ $lease = $null
  function Write-UpdateLog([string]$Message) {
   Add-Content -LiteralPath $logPath -Value ((Get-Date -Format o) + ' ' + $Message) -Encoding UTF8
  }
@@ -40,6 +41,9 @@ function Invoke-GatewayUpdate {
  }
  try {
   foreach ($path in @($Installer,$executable,$ReadyPath,$ResultPath,$logPath)) { Assert-UpdatePath $path }
+  $leasePath = Join-Path (Split-Path -Parent $Installer) 'active.lock'
+  Assert-UpdatePath $leasePath
+  $lease = [IO.File]::Open($leasePath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::ReadWrite)
   if (-not (Test-Path -LiteralPath $Installer -PathType Leaf)) { throw 'Update package is missing' }
   if (-not (Test-Path -LiteralPath $executable -PathType Leaf)) { throw 'Installed application is missing' }
   if ($PayloadDir) {
@@ -122,5 +126,6 @@ function Invoke-GatewayUpdate {
   if ($incoming -and (Test-Path -LiteralPath $incoming)) {
    try { Assert-UpdatePath $incoming; Remove-Item -LiteralPath $incoming -Force } catch { }
   }
+  if ($lease) { $lease.Dispose() }
  }
 }

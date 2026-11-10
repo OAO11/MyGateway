@@ -17,6 +17,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 	"mygateway/internal/desktop"
 	"mygateway/internal/gateway"
+	"mygateway/internal/updatepack"
 )
 
 //go:embed all:frontend/dist
@@ -27,7 +28,7 @@ var appIcon []byte
 
 //go:embed frontend/public/assets/tray.ico
 var trayIcon []byte
-var version = "0.4.22"
+var version = "0.4.23"
 
 func main() {
 	if slices.Contains(os.Args, "--version") {
@@ -45,6 +46,14 @@ func main() {
 	dataDir, e := gateway.ResolveActiveDataDir(root)
 	if e != nil {
 		log.Fatal(e)
+	}
+	if slices.Contains(os.Args, "--cleanup-update-cache") {
+		for _, temporary := range []string{"temp", "tmp"} {
+			if err := updatepack.CleanupCache(filepath.Join(dataDir, temporary, "updates"), version); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+			}
+		}
+		return
 	}
 	if e = prepareLocalRuntime(dataDir); e != nil {
 		log.Fatal(e)

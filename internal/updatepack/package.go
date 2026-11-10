@@ -66,7 +66,7 @@ func SafePath(path string) error {
 		if err != nil && !os.IsNotExist(err) {
 			return err
 		}
-		if err == nil && info.Mode()&os.ModeSymlink != 0 {
+		if err == nil && unsafeUpdatePathEntry(info) {
 			return errors.New("update path contains a symbolic link or junction")
 		}
 		if filepath.Dir(current) == current {
