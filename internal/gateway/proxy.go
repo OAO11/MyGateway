@@ -412,6 +412,8 @@ func Discover(ctx context.Context, p Provider, key string, clients ...*http.Clie
 	}
 	req.Header = AuthHeaders(p, key)
 	req.Header.Set("anthropic-version", "2023-06-01")
+	// The model picker explicitly refreshes the upstream catalogue on each open.
+	req.Header.Set("Cache-Control", "no-cache")
 	client := http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	if len(clients) > 0 && clients[0] != nil {
 		client = *clients[0]

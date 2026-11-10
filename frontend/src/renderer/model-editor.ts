@@ -9,7 +9,7 @@ import {OFFICIAL_MODELS,findOfficialModel}from'../core/official-models.ts';
 
 export function createModelEditor({getDraft,getState=()=>null,readDraft,api,toast,confirmAction,esc,icon}){
  const $=query;
- let active='codex',pickerSearch='',selectedOnly=false,beforePicker=null,fetching=false,expanded=new Set();
+ let active='codex',pickerSearch='',selectedOnly=false,beforePicker=null,fetching=false,fetchGeneration=0,expanded=new Set();
  let fieldControls=[];
  const draft=()=>getDraft();
  const metadata=m=>modelMetadata(m.id,m.officialModelId);
@@ -58,20 +58,45 @@ export function createModelEditor({getDraft,getState=()=>null,readDraft,api,toas
   const rows=filtered(),all=candidates(),count=all.filter(({m})=>m.listed!==false).length;
   $('#picker-client').textContent='供应商模型库';
   $('#picker-protocol-note').hidden=true;$('#picker-summary').textContent=`已选 ${count} / 共 ${all.length}`;
-  $('#picker-only-selected').checked=selectedOnly;$('#picker-refresh').disabled=fetching;
+  $('#picker-only-selected').checked=selectedOnly;
+  for(const id of ['#discover','#picker-refresh','#picker-all','#picker-none','#picker-done'] as const)$(id).disabled=fetching;
+  $('#picker-models').setAttribute('aria-busy',String(fetching));
+  $('#picker-sync-status').hidden=!fetching;$('#picker-sync-status').textContent=fetching?'正在同步上游模型列表…':'';
   $('#picker-models').innerHTML=rows.length?rows.map(({m,i})=>{
    const meta=metadata(m),sources=limitSources(m),known=m.context1m||meta||['manual','upstream'].includes(sources.contextWindow);
-   const parts=[known?formatTokens(effectiveLimits(m).contextWindow):'上下文待确认',...(m.reasoningLevels.length||meta?.reasoning?['推理']:[]),...(m.inputModalities.includes('image')?['图片']:[])];
-   return `<label class="picker-model-row"><input type="checkbox" data-picker-model="${i}" ${m.listed!==false?'checked':''}><span class="picker-model-name" title="${esc(m.id)}">${esc(m.id)}</span><span class="picker-model-caps" title="${esc(limitSourceInfo(m,'contextWindow').title)}">${parts.join(' · ')}</span><span class="picker-model-vendor">${esc(meta?.vendor||'未知')}</span></label>`;
+   const parts=[...(m.missing?['上游未返回（本地保留）']:[]),known?formatTokens(effectiveLimits(m).contextWindow):'上下文待确认',...(m.reasoningLevels.length||meta?.reasoning?['推理']:[]),...(m.inputModalities.includes('image')?['图片']:[])];
+   return `<label class="picker-model-row"><input type="checkbox" data-picker-model="${i}" ${fetching?'disabled':''} ${m.listed!==false?'checked':''}><span class="picker-model-name" title="${esc(m.id)}">${esc(m.id)}</span><span class="picker-model-caps" title="${esc(limitSourceInfo(m,'contextWindow').title)}">${parts.join(' · ')}</span><span class="picker-model-vendor">${esc(meta?.vendor||'未知')}</span></label>`;
   }).join(''):'<div class="picker-empty">没有匹配的模型</div>';
  }
- async function fetchModels(){if(fetching)return false;fetching=true;$('#discover').disabled=true;$('#picker-refresh').disabled=true;$('#form-error').textContent='';$('#picker-error').textContent='';try{
-  const result=await api('discover',readDraft());draft().models=result.models.map(normalize);draft().lastDiscovery=result.lastDiscovery;return true;
- }catch(e){$('#form-error').textContent=e.message;$('#picker-error').textContent=e.message;return false;}finally{fetching=false;$('#discover').disabled=false;$('#picker-refresh').disabled=false;render();}}
- async function openPicker(){$('#picker-error').textContent='';if(!draft().models.length&&!await fetchModels())return;beforePicker=draft().models.filter(m=>m.listed!==false).map(m=>m.id);pickerSearch='';selectedOnly=false;$('#picker-search').value='';renderPicker();$('#model-picker-dialog').showModal();$('#picker-search').focus();}
- function closePicker(cancel){if(cancel&&beforePicker){const saved=new Set(beforePicker);for(const m of draft().models)m.listed=saved.has(m.id);}beforePicker=null;$('#model-picker-dialog').close();render();}
+ function invalidateFetch(){fetchGeneration++;fetching=false;for(const id of ['#discover','#picker-refresh','#picker-all','#picker-none','#picker-done'] as const)$(id).disabled=false;}
+ async function fetchModels(){
+  if(fetching||!draft()||!$('#model-picker-dialog').open)return false;
+  const owner=draft(),generation=++fetchGeneration;
+  const current=()=>generation===fetchGeneration&&draft()===owner&&$('#model-picker-dialog').open;
+  fetching=true;$('#form-error').textContent='';$('#picker-error').textContent='';renderPicker();
+  try{
+   const result=await api('discover',readDraft());if(!current())return false;
+   owner.models=result.models.map(normalize);owner.lastDiscovery=result.lastDiscovery;return true;
+  }catch(error){
+   if(current()){
+    const message='同步上游模型失败，已保留本地列表；可点击右上角刷新重试：'+error.message;
+    $('#form-error').textContent=message;$('#picker-error').textContent=message;
+   }
+   return false;
+  }finally{if(current()){fetching=false;render();renderPicker();}}
+ }
+ async function openPicker(){
+  if(!draft()||$('#model-picker-dialog').open)return;
+  $('#picker-error').textContent='';beforePicker=draft().models.filter(m=>m.listed!==false).map(m=>m.id);
+  pickerSearch='';selectedOnly=false;$('#picker-search').value='';renderPicker();
+  $('#model-picker-dialog').showModal();$('#picker-search').focus();await fetchModels();
+ }
+ function closePicker(cancel){
+  invalidateFetch();if(cancel&&beforePicker&&draft()){const saved=new Set(beforePicker);for(const m of draft().models)m.listed=saved.has(m.id);}
+  beforePicker=null;$('#model-picker-dialog').close();render();
+ }
  const run=fn=>async e=>{try{await fn(e);}catch(error){toast(error.message,true);}};
- $('#discover').onclick=run(openPicker);$('#picker-refresh').onclick=run(async()=>{if(await fetchModels())renderPicker();});
+ $('#discover').onclick=run(openPicker);$('#picker-refresh').onclick=run(fetchModels);
  $('#picker-search').oninput=e=>{pickerSearch=(e.target as HTMLInputElement).value;renderPicker();};$('#picker-only-selected').onchange=e=>{selectedOnly=(e.target as HTMLInputElement).checked;renderPicker();};
  $('#picker-all').onclick=()=>{for(const {m}of filtered(true))applySelected(m,true);renderPicker();};$('#picker-none').onclick=()=>{for(const {m}of filtered(true))applySelected(m,false);renderPicker();};
  $('#picker-models').onchange=e=>{if((e.target as HTMLElement).dataset.pickerModel!==undefined){applySelected(draft().models[+(e.target as HTMLElement).dataset.pickerModel],(e.target as HTMLInputElement).checked);renderPicker();}};
@@ -104,5 +129,5 @@ export function createModelEditor({getDraft,getState=()=>null,readDraft,api,toas
   draft().models[i]=normalize(official!==undefined?applyOfficialDefaults(m,m.pendingOfficialModelId):applyRelayPreset(m));delete draft().models[i].pendingOfficialModelId;redraw();
  }));
  $('#apply-relay-selected').onclick=run(async()=>{const matches=selected().filter(({m})=>metadata(m));if(!matches.length)return toast('当前已选模型没有可匹配资料');if(!await confirmAction('为已选模型应用中转预设？',`将更新 ${matches.length} 个模型的基础参数。已识别 GPT 窗口最高 272K；保留 1M 和菜单名。`))return;for(const {m,i}of matches)draft().models[i]=normalize(applyRelayPreset(m));redraw();});
- return {load(){active='codex';expanded.clear();$('#manual-model-area').hidden=true;draft().models=draft().models.map(normalize);render();},render,openPicker};
+ return {close:()=>closePicker(true),load(){invalidateFetch();beforePicker=null;$('#model-picker-dialog').close();$('#picker-error').textContent='';active='codex';expanded.clear();$('#manual-model-area').hidden=true;draft().models=draft().models.map(normalize);render();},render,openPicker};
 }
