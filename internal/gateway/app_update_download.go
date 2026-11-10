@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"mygateway/internal/updatepack"
 )
 
 const maxSetupDownloadAttempts = 3
@@ -91,7 +93,7 @@ func (u *AppUpdater) retryDownload(ctx context.Context, operation func() error) 
 			return fmt.Errorf("下载失败，已尝试 %d 次；请检查代理或网络后点击“重试更新”。详情：%w", attempt, err)
 		}
 	}
-	return errors.New("安装包下载失败")
+	return errors.New("更新包下载失败")
 }
 
 type updateActivityReader struct {
@@ -118,10 +120,10 @@ func (u *AppUpdater) downloadChecksums(ctx context.Context, asset releaseAsset) 
 		defer response.Body.Close()
 		raw, e = io.ReadAll(io.LimitReader(updateActivityReader{response.Body, received}, (128<<10)+1))
 		if e != nil {
-			return updateTransferError(requestCtx, markRetryableUpdateError(fmt.Errorf("安装包校验文件下载中断：%w", e)))
+			return updateTransferError(requestCtx, markRetryableUpdateError(fmt.Errorf("更新包校验文件下载中断：%w", e)))
 		}
 		if len(raw) > 128<<10 {
-			return errors.New("安装包校验文件过大")
+			return errors.New("更新包校验文件过大")
 		}
 		return updateTransferError(requestCtx, nil)
 	})
@@ -139,8 +141,8 @@ func (u *AppUpdater) download(release updateRelease) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if release.Setup.Digest != "" && release.Setup.Digest != "sha256:"+expected {
-		return "", errors.New("GitHub 安装包摘要与校验文件不一致")
+	if (release.Setup.Digest != "" && release.Setup.Digest != "sha256:"+expected) || (release.SHA256 != "" && release.SHA256 != expected) {
+		return "", errors.New("GitHub 更新包摘要与校验文件不一致")
 	}
 	root := filepath.Join(u.store.Dir, "temp", "updates")
 	if _, err = safeLocalPath(root, true); err != nil {
@@ -148,6 +150,37 @@ func (u *AppUpdater) download(release updateRelease) (string, error) {
 	}
 	if err = os.MkdirAll(root, 0700); err != nil {
 		return "", err
+	}
+	// Installation can fail after a successful download. Recheck size and hash
+	// before reusing any retained package, including after an application restart.
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return "", err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "update-") {
+			continue
+		}
+		cached := filepath.Join(root, entry.Name(), release.Setup.Name)
+		if _, e := safeLocalPath(cached, false); e != nil {
+			continue
+		}
+		info, e := os.Stat(cached)
+		if e != nil || !info.Mode().IsRegular() || info.Size() != release.Setup.Size {
+			continue
+		}
+		u.mu.Lock()
+		u.status.Status = "verifying"
+		u.mu.Unlock()
+		u.emit()
+		digest, e := updatepack.HashFile(cached)
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		if e == nil && digest == expected {
+			u.updateDownloadProgress(release.Setup.Size, release.Setup.Size, true)
+			return cached, nil
+		}
 	}
 	dir, err := os.MkdirTemp(root, "update-")
 	if err != nil {
@@ -192,7 +225,7 @@ func (u *AppUpdater) download(release updateRelease) (string, error) {
 		return "", err
 	}
 	if hex.EncodeToString(hash.Sum(nil)) != expected {
-		return "", errors.New("安装包 SHA256 校验失败，已停止更新并删除下载文件，请重试更新")
+		return "", errors.New("更新包 SHA256 校验失败，已停止更新并删除下载文件，请重试更新")
 	}
 	if err = ctx.Err(); err != nil {
 		return "", err
@@ -239,7 +272,7 @@ func (u *AppUpdater) downloadSetupAttempt(ctx context.Context, asset releaseAsse
 	}
 	remaining := asset.Size - count
 	if response.ContentLength >= 0 && response.ContentLength != remaining {
-		return count, errors.New("安装包响应大小与发布信息不一致，请重新检查更新")
+		return count, errors.New("更新包响应大小与发布信息不一致，请重新检查更新")
 	}
 	u.updateDownloadProgress(count, asset.Size, false)
 	reader := io.LimitReader(response.Body, remaining+1)
@@ -250,7 +283,7 @@ func (u *AppUpdater) downloadSetupAttempt(ctx context.Context, asset releaseAsse
 		if n > 0 {
 			received()
 			if int64(n) > asset.Size-count {
-				return count, errors.New("安装包响应超出发布大小，已停止更新")
+				return count, errors.New("更新包响应超出发布大小，已停止更新")
 			}
 			written, writeErr := file.Write(buffer[:n])
 			count += int64(written)
@@ -276,7 +309,7 @@ func (u *AppUpdater) downloadSetupAttempt(ctx context.Context, asset releaseAsse
 			if readErr == io.EOF {
 				readErr = io.ErrUnexpectedEOF
 			}
-			return count, markRetryableUpdateError(fmt.Errorf("安装包下载连接提前中断（已下载 %d/%d 字节）：%w", count, asset.Size, readErr))
+			return count, markRetryableUpdateError(fmt.Errorf("更新包下载连接提前中断（已下载 %d/%d 字节）：%w", count, asset.Size, readErr))
 		}
 	}
 }
@@ -284,21 +317,21 @@ func (u *AppUpdater) downloadSetupAttempt(ctx context.Context, asset releaseAsse
 func validateUpdateContentRange(value string, expectedStart, expectedTotal int64) error {
 	fields := strings.Fields(value)
 	if len(fields) != 2 || fields[0] != "bytes" {
-		return errors.New("GitHub 返回的安装包范围信息无效")
+		return errors.New("GitHub 返回的更新包范围信息无效")
 	}
 	bounds := strings.Split(fields[1], "/")
 	if len(bounds) != 2 {
-		return errors.New("GitHub 返回的安装包范围信息无效")
+		return errors.New("GitHub 返回的更新包范围信息无效")
 	}
 	ends := strings.Split(bounds[0], "-")
 	if len(ends) != 2 {
-		return errors.New("GitHub 返回的安装包范围信息无效")
+		return errors.New("GitHub 返回的更新包范围信息无效")
 	}
 	start, e1 := strconv.ParseInt(ends[0], 10, 64)
 	end, e2 := strconv.ParseInt(ends[1], 10, 64)
 	total, e3 := strconv.ParseInt(bounds[1], 10, 64)
 	if e1 != nil || e2 != nil || e3 != nil || start != expectedStart || end != expectedTotal-1 || start > end || total != expectedTotal {
-		return errors.New("GitHub 返回的安装包范围与已下载内容不一致")
+		return errors.New("GitHub 返回的更新包范围与已下载内容不一致")
 	}
 	return nil
 }

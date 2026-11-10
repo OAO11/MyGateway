@@ -68,7 +68,7 @@ test('download progress reports percentage and transferred size',()=>{
 
 test('verification and installation explain the active phase',()=>{
  const {state,view}=settings('verifying',true);
- assert.match(view.render(),/正在校验安装包/);
+ assert.match(view.render(),/正在校验更新包/);
  state.appUpdate.status='installing';
  assert.match(view.render(),/正在安装更新/);
  assert.match(view.render(),/自动重新打开/);
@@ -100,4 +100,14 @@ test('failed downloads offer a direct retry without another release check',()=>{
  assert.doesNotMatch(button(html,'save-app-update-settings'),/disabled/);
  state.appUpdate.available=false;
  assert.doesNotMatch(view.render(),/data-action="install-app-update"/);
+});
+
+
+test('program updates and runtime upgrades show the selected package type',()=>{
+ const {state,view}=settings('downloading',true);
+ state.appUpdate.packageKind='program';
+ assert.match(view.render(),/正在下载程序更新包/);
+ assert.doesNotMatch(view.render(),/正在下载安装包/);
+ state.appUpdate.packageKind='setup';
+ assert.match(view.render(),/正在下载安装包（含运行库）/);
 });

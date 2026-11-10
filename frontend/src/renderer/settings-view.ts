@@ -22,7 +22,7 @@ export function createSettingsView({getState,esc,heading,names,visibleClientIds,
   const updateTokenLocked=updateTokenSaving||['downloading','verifying','installing'].includes(update.status);
   const updateTokenNote=updateTokenSaving?'正在保存凭据…':state.appUpdates?.hasToken?'更新凭据已加密保存。留空保存不会更换凭据。':'尚未保存更新凭据。粘贴 Token 后请点击保存凭据。';
   const updateAction=updateBusy?(update.status==='checking'?'检查中…':update.status==='downloading'?'下载中…':update.status==='verifying'?'校验中…':'正在安装…'):'检查更新';
-  const updateMessage=!update.supported?'当前运行目录不是 Setup 安装版，自动更新需要安装包写入当前安装目录。':update.status==='checking'?'正在检查 GitHub 新版本…':update.status==='available'&&update.available?'发现新版本 v'+esc(update.latestVersion)+'，安装会保留当前数据目录。':update.status==='current'?'当前已是最新版本。':['downloading','verifying','installing'].includes(update.status)?'更新只替换程序文件，现有数据会保留。':update.error?esc(update.error):update.checkedAt?'上次检查：'+esc(update.checkedAt):'启动后会自动检查 GitHub Releases。';
+  const updateMessage=!update.supported?'当前运行目录不是 Setup 安装版，自动更新需要安装包写入当前安装目录。':update.status==='checking'?'正在检查 GitHub 新版本…':update.status==='available'&&update.available?'发现新版本 v'+esc(update.latestVersion)+(update.packageKind==='program'?'，将下载小型程序更新包，自动重启后生效。':'，此版本需安装完整 Setup 更新运行库。')+'现有数据会保留。':update.status==='current'?'当前已是最新版本。':['downloading','verifying','installing'].includes(update.status)?'更新只替换程序文件，现有数据会保留。':update.error?esc(update.error):update.checkedAt?'上次检查：'+esc(update.checkedAt):'启动后会自动检查 GitHub Releases。';
   const warning=migration&&['conflict','cleanup-pending'].includes(migration.status)?'<p class="storage-status warn">'+esc(migration.message)+'</p>':'';
   const items=order();
   const menuRows=items.map((id,index)=>{

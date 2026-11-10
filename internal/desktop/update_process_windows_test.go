@@ -3,25 +3,24 @@
 package desktop
 
 import (
-	"encoding/base64"
-	"encoding/binary"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
-	"unicode/utf16"
+	"time"
 )
 
 func runUpdatePowerShell(t *testing.T, script string) []byte {
 	t.Helper()
-	encoded := utf16.Encode([]rune(script + "\nexit 0\n"))
-	raw := make([]byte, 2*len(encoded))
-	for i, value := range encoded {
-		binary.LittleEndian.PutUint16(raw[2*i:], value)
+	path := filepath.Join(t.TempDir(), "test-helper.ps1")
+	if err := os.WriteFile(path, []byte("\ufeff"+script+"\nexit 0\n"), 0600); err != nil {
+		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", base64.StdEncoding.EncodeToString(raw))
+	cmd := exec.CommandContext(t.Context(), "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", path)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("PowerShell: %v\n%s", err, out)
@@ -139,5 +138,38 @@ func TestUpdateScriptRejectsInvalidPaths(t *testing.T) {
 		if _, err := updateScript(path, `C:\Apps`, `C:\ready`, `C:\result`, 1); err == nil {
 			t.Fatalf("accepted %q", path)
 		}
+	}
+}
+
+// This uses the actual Go process flags and handshake. The former detached
+// PowerShell launch exits 0 without writing this marker and fails the test.
+func TestUpdateHelperActuallyExecutesAndIgnoresStaleReadiness(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "空格 O'Brien")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	ready := filepath.Join(dir, "helper.ready")
+	exited := filepath.Join(dir, "exited")
+	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+	script := "[IO.File]::WriteAllText(" + quote(ready) + ",'ready'); Start-Sleep -Milliseconds 500; [IO.File]::WriteAllText(" + quote(exited) + ",'done')"
+	if err := launchUpdateHelper(script, ready); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(exited); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("helper did not finish")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// A leftover ready file from a previous attempt cannot authorize app shutdown.
+	if err := os.WriteFile(ready, []byte("ready"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := launchUpdateHelper("exit 0", ready); err == nil || strings.Contains(err.Error(), "<nil>") {
+		t.Fatalf("premature exit: %v", err)
 	}
 }

@@ -17,8 +17,9 @@ $wailsPath = if ($wailsCommand) { $wailsCommand.Source } else { Join-Path ((& go
 if (-not (Test-Path -LiteralPath $wailsPath)) { throw 'Install Wails CLI: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0' }
 Invoke-Checked $wailsPath @('generate','syso','-arch','amd64','-icon','frontend/public/assets/icon.ico','-info','packaging/windows/info.json','-manifest','packaging/windows/app.manifest','-out','resource_windows_amd64.syso')
 Invoke-Checked 'go' @('build','-tags','production','-trimpath','-ldflags','-s -w -H windowsgui','-o','build/bin/MyGateway.exe','.')
-$nodeVersion = '24.13.0'
-$nodeHash = 'D14BA95CDCE1EF7DC9AD3AC74949CA5DB38B27378EE30F30A23CF26F9E875A11'
+$updateRuntime = Get-Content -LiteralPath internal/updatepack/runtime.json -Raw | ConvertFrom-Json
+$nodeVersion = $updateRuntime.node_version
+$nodeHash = $updateRuntime.node_sha256
 $nodeDestination = Join-Path $buildRoot 'build\bin\runtime\node.exe'
 $nodeInstalled = (Get-Command node -ErrorAction SilentlyContinue).Source
 if (-not (Test-Path -LiteralPath $nodeDestination) -or (Get-FileHash -LiteralPath $nodeDestination -Algorithm SHA256).Hash -ne $nodeHash) {
@@ -32,7 +33,7 @@ Copy-Item -LiteralPath LICENSE,README.md -Destination build\bin
 & (Join-Path $PSScriptRoot 'prepare-webview2.ps1')
 Invoke-Checked 'node' @('scripts/third-party-notices.mjs')
 $exeInfo = (Get-Item -LiteralPath build\bin\MyGateway.exe).VersionInfo
-if ($exeInfo.FileVersion -ne '0.4.17.0') { throw 'EXE version resource verification failed' }
+if ($exeInfo.FileVersion -ne '0.4.18.0') { throw 'EXE version resource verification failed' }
 if ($Setup) {
  if (-not $NsisPath) {
   $nsisCommand = Get-Command makensis -ErrorAction SilentlyContinue
@@ -44,8 +45,7 @@ if ($Setup) {
  }
  if (-not $NsisPath -or -not (Test-Path -LiteralPath $NsisPath)) { throw 'NSIS 3 not found; supply -NsisPath' }
  Invoke-Checked $NsisPath @('/INPUTCHARSET','UTF8','/V2','packaging/windows/installer.nsi')
- $setupFile = Join-Path $buildRoot 'release\My-Gateway-Setup-0.4.17-win-x64.exe'
- $hash = Get-FileHash -LiteralPath $setupFile -Algorithm SHA256
- "$($hash.Hash.ToLower())  $([IO.Path]::GetFileName($setupFile))" | Set-Content -Encoding ascii release\SHA256SUMS.txt
+ $setupFile = Join-Path $buildRoot 'release\My-Gateway-Setup-0.4.18-win-x64.exe'
+ & (Join-Path $PSScriptRoot 'build-update.ps1') -Version '0.4.18'
 }
 Write-Output "Built: $buildRoot\build\bin\MyGateway.exe"

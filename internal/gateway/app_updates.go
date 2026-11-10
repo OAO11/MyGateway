@@ -72,6 +72,7 @@ type appRelease struct {
 type updateRelease struct {
 	Version, PublishedAt string
 	Setup, Checksums     releaseAsset
+	Kind, SHA256         string
 }
 type AppUpdateStatus struct {
 	CurrentVersion string `json:"currentVersion"`
@@ -89,6 +90,7 @@ type AppUpdateStatus struct {
 	Retrying       bool   `json:"retrying"`
 	Attempt        int    `json:"attempt"`
 	MaxAttempts    int    `json:"maxAttempts"`
+	PackageKind    string `json:"packageKind"`
 }
 
 type AppUpdater struct {
@@ -234,6 +236,7 @@ func (u *AppUpdater) check() {
 			u.release = release
 			u.status.LatestVersion = release.Version
 			u.status.PublishedAt = release.PublishedAt
+			u.status.PackageKind = release.Kind
 			u.status.Available = newerVersion(release.Version, u.status.CurrentVersion)
 			u.status.Status = "current"
 			if u.status.Available {
@@ -322,7 +325,7 @@ func (u *AppUpdater) latest(ctx context.Context) (*updateRelease, error) {
 	if _, e = versionParts(release.Tag); e != nil {
 		return nil, errors.New("GitHub 正式版版本号格式不正确")
 	}
-	result := &updateRelease{Version: strings.TrimPrefix(release.Tag, "v"), PublishedAt: release.PublishedAt}
+	result := &updateRelease{Version: strings.TrimPrefix(release.Tag, "v"), PublishedAt: release.PublishedAt, Kind: "setup"}
 	expected := "My-Gateway-Setup-" + result.Version + "-win-x64.exe"
 	for _, asset := range release.Assets {
 		if asset.Name == expected {
@@ -340,6 +343,9 @@ func (u *AppUpdater) latest(ctx context.Context) (*updateRelease, error) {
 	}
 	if result.Setup.ID <= 0 || result.Setup.Size <= 0 || result.Setup.Size > maxSetupSize || result.Checksums.ID <= 0 || result.Checksums.Size <= 0 || result.Checksums.Size > 128<<10 {
 		return nil, errors.New("此正式版缺少匹配的 Windows x64 Setup 或 SHA256 校验文件")
+	}
+	if e = u.selectProgramUpdate(ctx, release, result); e != nil {
+		return nil, e
 	}
 	return result, nil
 }

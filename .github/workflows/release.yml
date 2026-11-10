@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing version tag, for example v0.4.17'
+        description: 'Existing version tag, for example v0.4.18'
         required: true
         type: string
 
@@ -67,13 +67,30 @@ jobs:
           $version = (Get-Content frontend/package.json -Raw | ConvertFrom-Json).version
           $setup = "release/My-Gateway-Setup-$version-win-x64.exe"
           if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) { throw 'Setup installer is missing' }
-          $expectedHash = (Get-Content release/SHA256SUMS.txt).Split(' ')[0]
-          if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne $expectedHash) { throw 'Setup checksum does not match' }
+          $expectedNames = @("My-Gateway-Setup-$version-win-x64.exe", "My-Gateway-Update-$version-win-x64.zip", 'latest.json')
+          $lines = @(Get-Content release/SHA256SUMS.txt)
+          if ($lines.Count -ne 3) { throw 'Release must have exactly three asset checksums' }
+          foreach ($name in $expectedNames) {
+            $line = @($lines | Where-Object { $_.EndsWith("  $name") })
+            if ($line.Count -ne 1 -or (Get-FileHash -LiteralPath "release/$name" -Algorithm SHA256).Hash -ne ($line[0] -split '  ')[0]) { throw "Checksum differs: $name" }
+          }
+          $index = Get-Content release/latest.json -Raw | ConvertFrom-Json
+          $package = "release/My-Gateway-Update-$version-win-x64.zip"
+          $platform = $index.platforms.'windows-x86_64'
+          if ($index.version -ne $version -or $platform.size -ne (Get-Item -LiteralPath $package).Length -or $platform.sha256 -ne (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash) { throw 'latest.json differs from the update package' }
           $manifest = Get-Content build/bin/runtime/webview2-manifest.json -Raw | ConvertFrom-Json
           foreach ($file in $manifest.Files) {
             $path = Join-Path build/bin/runtime/webview2 $file.Path
             if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $file.SHA256) { throw "WebView2 payload differs: $($file.Path)" }
           }
+      - name: Verify program update, restart and rollback through the real Go launcher
+        timeout-minutes: 10
+        run: |
+          $version = (Get-Content frontend/package.json -Raw | ConvertFrom-Json).version
+          $env:MYGATEWAY_UPDATE_ACCEPTANCE_PACKAGE = (Resolve-Path -LiteralPath "release/My-Gateway-Update-$version-win-x64.zip").Path
+          $env:MYGATEWAY_UPDATE_ACCEPTANCE_BIN = (Resolve-Path -LiteralPath 'build/bin').Path
+          go test ./internal/desktop -run TestProgramUpdateAcceptance -count=1 -v
+          if ($LASTEXITCODE -ne 0) { throw 'Program update acceptance failed' }
       - name: Verify interactive installation directory selection
         timeout-minutes: 5
         run: |
@@ -160,12 +177,14 @@ jobs:
           if ((Get-FileHash -LiteralPath $outsideSentinel -Algorithm SHA256).Hash -ne $outsideHash) { throw 'Uninstall followed a junction outside its installation' }
           if (Get-ItemProperty -LiteralPath $startup -Name MyGatewayGo -ErrorAction SilentlyContinue) { throw 'Uninstall left its autostart entry' }
           Write-Output 'Fresh installation, upgrade, complete uninstall and outside-directory protection verification passed.'
-      - name: Preserve Setup and checksum
+      - name: Preserve Setup, program update and manifests
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: MyGateway-${{ env.RELEASE_TAG }}-windows-x64-setup
           path: |
             release/My-Gateway-Setup-*-win-x64.exe
+            release/My-Gateway-Update-*-win-x64.zip
+            release/latest.json
             release/SHA256SUMS.txt
           if-no-files-found: error
           compression-level: 0
@@ -180,14 +199,16 @@ jobs:
           $notes = @(
             '## Changes',
             '',
-            '- Show a native file picker for imports so JavaScript files are visible and selectable, including .js and .cjs scripts.',
-            '- Fill the selected file path and highlight it in the import dialog; keep folder selection for save operations.',
-            '- Handle cancellation, repeated clicks and stale dialog results without replacing the current selection.',
-            '- Keep file type, size and path validation, and leave the original imported script unchanged.',
-            '- Preserve resumable application updates and existing providers, scripts, usage statistics, logs and encryption keys.',
+            '- Fix the Windows update helper exiting without executing its script; record startup diagnostics and wait for readiness before closing the app.',
+            '- Download a small executable-only update package using latest.json; reuse the installed Node.js and WebView2 runtimes.',
+            '- Show download progress, resume interrupted transfers, and reuse verified downloads when installation is retried.',
+            '- Replace MyGateway.exe after shutdown, restore the previous executable if replacement or restart fails, and preserve all user data.',
+            '- Use full Setup only for initial installation, repairing runtimes, or releases that change the runtime requirements.',
             '',
-            'If an older installed version still cannot download the update, download this Setup from Releases and install over the existing directory. Do not uninstall first.'
+            'Existing versions through 0.4.17 need a one-time manual installation of this Setup into the original directory. Do not uninstall first. From 0.4.18 onward, application updates use the small ZIP package automatically. This requires an application restart; it is not an in-memory patch.',
+            '',
+            'Assets: full Setup, program update ZIP, latest.json manifest and SHA256SUMS.txt. ZIP contains only MyGateway.exe and its validation manifest. The latest.json format follows version/notes/pub_date/platforms and uses SHA256 checks; it does not reuse another application signature.'
           )
           $notes | Set-Content -LiteralPath build/release-notes.md -Encoding utf8
-          gh release create $env:RELEASE_TAG $setup release/SHA256SUMS.txt --verify-tag --latest --title "My Gateway $env:RELEASE_TAG" --notes-file build/release-notes.md
+          gh release create $env:RELEASE_TAG $setup "release/My-Gateway-Update-$version-win-x64.zip" release/latest.json release/SHA256SUMS.txt --verify-tag --latest --title "My Gateway $env:RELEASE_TAG" --notes-file build/release-notes.md
           if ($LASTEXITCODE -ne 0) { throw 'GitHub Release creation failed; existing releases are never overwritten' }
