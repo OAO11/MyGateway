@@ -226,3 +226,15 @@ body[data-page='settings'] .update-status-row p { max-width: 720px; }
 .app-update-progress-size { color: #7890ba; font-variant-numeric: tabular-nums; }
 .update-status-row > div:first-child { flex: 1; min-width: 0; }
 .app-update-notice .app-update-progress { font-size: 10px; }
+
+/* Use the same popover control as the session, provider and log filters. */
+body[data-page='settings'] #network-mode-trigger { min-width:170px; height:40px; }
+body[data-page='settings'] .settings-network-panel .settings-text-input { height:40px; border-radius:11px; }
+body[data-page='settings'] .settings-network-panel .settings-control-stack { align-items:center; }
+@media(max-width:780px) { body[data-page='settings'] #network-mode-trigger { flex:1 1 170px; min-width:0; } }
+
+body[data-page='settings'] .network-address-controls { display:grid; grid-template-columns:minmax(160px,.85fr) minmax(190px,1.15fr); flex:0 1 460px; min-width:min(100%,360px); }
+body[data-page='settings'] .network-address-controls #network-mode-trigger, body[data-page='settings'] .network-address-controls #network-proxy { width:100%; min-width:0; }
+body[data-page='settings'] .network-address-controls > .button { grid-column:1 / -1; justify-self:end; }
+@media(max-width:1100px) { body[data-page='settings'] .settings-network-panel .settings-row:has(.network-address-controls) { flex-wrap:wrap; }.network-address-controls { margin-left:auto; } }
+@media(max-width:780px) { body[data-page='settings'] .network-address-controls { grid-template-columns:minmax(0,1fr); flex-basis:100%; } }
