@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing version tag, for example v0.4.23'
+        description: 'Existing version tag, for example v0.4.24'
         required: true
         type: string
 
@@ -83,7 +83,7 @@ jobs:
             $path = Join-Path build/bin/runtime/webview2 $file.Path
             if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $file.SHA256) { throw "WebView2 payload differs: $($file.Path)" }
           }
-      - name: Verify program update from v0.4.22, restart and rollback
+      - name: Verify program update from v0.4.23, restart and rollback
         timeout-minutes: 10
         env:
           GH_TOKEN: ${{ github.token }}
@@ -91,10 +91,10 @@ jobs:
         run: |
           $previous = Join-Path $env:RUNNER_TEMP 'previous-program-update'
           New-Item -ItemType Directory -Path $previous | Out-Null
-          gh release download v0.4.22 --pattern 'My-Gateway-Update-0.4.22-win-x64.zip' --pattern 'SHA256SUMS.txt' --dir $previous
+          gh release download v0.4.23 --pattern 'My-Gateway-Update-0.4.23-win-x64.zip' --pattern 'SHA256SUMS.txt' --dir $previous
           if ($LASTEXITCODE -ne 0) { throw 'Could not download the previous release for upgrade acceptance' }
-          $oldPackage = Join-Path $previous 'My-Gateway-Update-0.4.22-win-x64.zip'
-          $oldHash = ((Get-Content (Join-Path $previous 'SHA256SUMS.txt') | Where-Object { $_.EndsWith('  My-Gateway-Update-0.4.22-win-x64.zip') }) -split '  ')[0]
+          $oldPackage = Join-Path $previous 'My-Gateway-Update-0.4.23-win-x64.zip'
+          $oldHash = ((Get-Content (Join-Path $previous 'SHA256SUMS.txt') | Where-Object { $_.EndsWith('  My-Gateway-Update-0.4.23-win-x64.zip') }) -split '  ')[0]
           if ((Get-FileHash -LiteralPath $oldPackage -Algorithm SHA256).Hash -ne $oldHash) { throw 'Previous update checksum differs' }
           Expand-Archive -LiteralPath $oldPackage -DestinationPath (Join-Path $previous 'payload')
           $env:MYGATEWAY_UPDATE_ACCEPTANCE_PREVIOUS_EXE = (Resolve-Path -LiteralPath (Join-Path $previous 'payload/MyGateway.exe')).Path
@@ -216,13 +216,12 @@ jobs:
           $notes = @(
             '## Changes',
             '',
-            '- Reclaim historical Setup downloads, program ZIPs, extracted executables and completed update records from the application update cache.',
-            '- Clean obsolete caches during Setup installation and in the background after application startup, including legacy temp and tmp directories.',
-            '- Keep at most one newer package for failed-install retry for up to seven days; reuse it only after checksum verification.',
-            '- Protect active downloads and update helpers with shared file leases; reject Windows reparse points and preserve unrelated temporary files and all user data.',
-            '- Verify updating from v0.4.22, restart, rollback, cache cleanup and unchanged data/runtime hashes.',
+            '- Replace ambiguous gray script-file blocks with clear single-selection circles and an explicit selected label.',
+            '- Select a script by clicking its circle or filename; keep the selected path and visual state synchronized after refresh or native file selection.',
+            '- Preserve folder navigation, keyboard focus navigation and the shared import/export picker behavior.',
+            '- Verify updating from v0.4.23, restart, rollback, cache cleanup and unchanged user data.',
             '',
-            'From v0.4.18 or later, use Settings > Application updates to download the small program ZIP and restart into v0.4.23. Providers, custom scripts, usage statistics, logs, databases and encryption keys are preserved.',
+            'From v0.4.18 or later, use Settings > Application updates to download the small program ZIP and restart into v0.4.24. Providers, custom scripts, usage statistics, logs, databases and encryption keys are preserved.',
             '',
             'For v0.4.17 or earlier, install the full Setup into the original directory once. Do not uninstall first. Release assets include Setup, the program update ZIP, latest.json and SHA256SUMS.txt.'
           )

@@ -19,9 +19,11 @@ export function mountFilePicker(dialog,{getCurrent,onChange=()=>{}}){
      button.setAttribute('aria-pressed',String(selected));if(selected)button.classList.add('selected');
     }
     const chevron=document.createElement('span');chevron.className='file-entry-chevron';chevron.textContent=item.directory?'▸':'';chevron.setAttribute('aria-hidden','true');
-    const icon=document.createElement('span');icon.className='file-entry-icon';icon.setAttribute('aria-hidden','true');
+    const icon=document.createElement('span');icon.className=item.directory?'file-entry-icon':'file-entry-selection';icon.setAttribute('aria-hidden','true');
     const name=document.createElement('span');name.className='file-entry-name';name.textContent=item.name;
-    button.append(chevron,icon,name);
+    if(item.directory)button.append(chevron);
+    button.append(icon,name);
+    if(!item.directory){const selectedLabel=document.createElement('span');selectedLabel.className='file-entry-selected-label';selectedLabel.textContent='已选择';selectedLabel.setAttribute('aria-hidden','true');button.append(selectedLabel);}
     button.onclick=()=>{
      const full=join(result.directory,item.name);
      if(item.directory){$('#file-search').value='';browse(full);}

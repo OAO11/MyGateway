@@ -110,3 +110,18 @@ test('late directory listings cannot replace the selected file directory',async 
  assert.equal(f.picker.value().path,'D:\\New\\strip-proxy.js');
  assert.equal(f.get('#file-list').children[0].dataset.name,'strip-proxy.js');
 });
+
+
+test('choosing a file row replaces the previous selection and preserves it after refreshing the list',async t=>{
+ const f=fixture(t);await flush();
+ f.setListing(async p=>({directory:p.directory,parent:'D:\\',entries:[{name:'strip-proxy.js',directory:false},{name:'strip-proxy.test.js',directory:false},{name:'scripts',directory:true}],offset:0,total:3}));
+ await f.get('#file-go').onclick();
+ const [first,second,folder]=f.get('#file-list').children;
+ first.onclick();assert.equal(first.getAttribute('aria-pressed'),'true');assert.equal(second.getAttribute('aria-pressed'),'false');
+ second.onclick();assert.equal(first.getAttribute('aria-pressed'),'false');assert.equal(second.getAttribute('aria-pressed'),'true');
+ assert.equal(f.picker.value().path,'D:\\Desktop\\strip-proxy.test.js');
+ await f.get('#file-go').onclick();assert.equal(f.get('#file-list').children.filter(row=>row.getAttribute('aria-pressed')==='true').length,1);
+ assert.equal(f.get('#file-list').children[1].getAttribute('aria-pressed'),'true');
+ folder.onclick();await flush();assert.equal(f.calls.at(-1).payload.directory,'D:\\Desktop\\scripts');
+ assert.equal(f.picker.value().path,'D:\\Desktop\\strip-proxy.test.js');
+});
