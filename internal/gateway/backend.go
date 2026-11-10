@@ -534,6 +534,8 @@ func (b *Backend) Invoke(ctx context.Context, method string, payload any) (any, 
 	case "sessions":
 		b.Sessions.Ensure()
 		return b.Sessions.Snapshot(), nil
+	case "sessionTranscript":
+		return b.Sessions.Transcript(ctx, input)
 	case "refreshSessions":
 		return M{"started": b.Sessions.Refresh()}, nil
 	case "copySession":

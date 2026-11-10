@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing version tag, for example v0.4.18'
+        description: 'Existing version tag, for example v0.4.19'
         required: true
         type: string
 
@@ -83,9 +83,21 @@ jobs:
             $path = Join-Path build/bin/runtime/webview2 $file.Path
             if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $file.SHA256) { throw "WebView2 payload differs: $($file.Path)" }
           }
-      - name: Verify program update, restart and rollback through the real Go launcher
+      - name: Verify program update from v0.4.18, restart and rollback
         timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
+          $previous = Join-Path $env:RUNNER_TEMP 'previous-program-update'
+          New-Item -ItemType Directory -Path $previous | Out-Null
+          gh release download v0.4.18 --pattern 'My-Gateway-Update-0.4.18-win-x64.zip' --pattern 'SHA256SUMS.txt' --dir $previous
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download the previous release for upgrade acceptance' }
+          $oldPackage = Join-Path $previous 'My-Gateway-Update-0.4.18-win-x64.zip'
+          $oldHash = ((Get-Content (Join-Path $previous 'SHA256SUMS.txt') | Where-Object { $_.EndsWith('  My-Gateway-Update-0.4.18-win-x64.zip') }) -split '  ')[0]
+          if ((Get-FileHash -LiteralPath $oldPackage -Algorithm SHA256).Hash -ne $oldHash) { throw 'Previous update checksum differs' }
+          Expand-Archive -LiteralPath $oldPackage -DestinationPath (Join-Path $previous 'payload')
+          $env:MYGATEWAY_UPDATE_ACCEPTANCE_PREVIOUS_EXE = (Resolve-Path -LiteralPath (Join-Path $previous 'payload/MyGateway.exe')).Path
           $version = (Get-Content frontend/package.json -Raw | ConvertFrom-Json).version
           $env:MYGATEWAY_UPDATE_ACCEPTANCE_PACKAGE = (Resolve-Path -LiteralPath "release/My-Gateway-Update-$version-win-x64.zip").Path
           $env:MYGATEWAY_UPDATE_ACCEPTANCE_BIN = (Resolve-Path -LiteralPath 'build/bin').Path
@@ -199,15 +211,16 @@ jobs:
           $notes = @(
             '## Changes',
             '',
-            '- Fix the Windows update helper exiting without executing its script; record startup diagnostics and wait for readiness before closing the app.',
-            '- Download a small executable-only update package using latest.json; reuse the installed Node.js and WebView2 runtimes.',
-            '- Show download progress, resume interrupted transfers, and reuse verified downloads when installation is retried.',
-            '- Replace MyGateway.exe after shutdown, restore the previous executable if replacement or restart fails, and preserve all user data.',
-            '- Use full Setup only for initial installation, repairing runtimes, or releases that change the runtime requirements.',
+            '- Open conversation details from a session title or the new View conversation action.',
+            '- Display user messages, assistant replies, expandable tool inputs and outputs, timestamps and recorded failures for Codex, Claude Code and OpenCode.',
+            '- Filter dialogue and tool records, search loaded content, copy the resume command, and load long transcripts in pages.',
+            '- Preserve the selected directory when returning to the list; safely render transcript text without executing HTML or loading remote attachments.',
+            '- Support Windows extended rollout paths and validate session identity and directory boundaries before reading local records.',
+            '- Verify the executable-only update from the published v0.4.18 program, including restart, rollback and unchanged user data.',
             '',
-            'Existing versions through 0.4.17 need a one-time manual installation of this Setup into the original directory. Do not uninstall first. From 0.4.18 onward, application updates use the small ZIP package automatically. This requires an application restart; it is not an in-memory patch.',
+            'If you already installed v0.4.18, use Settings > Application updates to download the small program ZIP and automatically restart into v0.4.19. Providers, custom scripts, usage statistics, logs, databases and encryption keys are preserved.',
             '',
-            'Assets: full Setup, program update ZIP, latest.json manifest and SHA256SUMS.txt. ZIP contains only MyGateway.exe and its validation manifest. The latest.json format follows version/notes/pub_date/platforms and uses SHA256 checks; it does not reuse another application signature.'
+            'For v0.4.17 or earlier, install the full Setup into the original directory once. Do not uninstall first. Release assets include Setup, the program update ZIP, latest.json and SHA256SUMS.txt.'
           )
           $notes | Set-Content -LiteralPath build/release-notes.md -Encoding utf8
           gh release create $env:RELEASE_TAG $setup "release/My-Gateway-Update-$version-win-x64.zip" release/latest.json release/SHA256SUMS.txt --verify-tag --latest --title "My Gateway $env:RELEASE_TAG" --notes-file build/release-notes.md

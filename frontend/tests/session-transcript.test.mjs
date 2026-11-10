@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createSessionTranscriptView,transcriptItems,transcriptText} from '../src/renderer/session-transcript-view.ts';
+import {createSessionsView} from '../src/renderer/sessions-view.ts';
+const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const session={key:'codex:one',client:'codex',id:'one',title:'测试会话',directory:'D:\\Projects',directoryKey:'d:\\projects',updatedAt:'2026-11-10T03:00:00Z',resumable:true};
+const result=(entries=[],extra={})=>({session,entries,hasMore:false,nextCursor:'',warnings:[],...extra});
+const action=(name,value)=>({closest:selector=>selector==='[data-transcript-action]'?{dataset:{transcriptAction:name,value},disabled:false}:null});
+const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};};
+
+test('tool calls pair with later results across pages without duplicating output',()=>{
+ const entries=[{id:'1',kind:'tool',name:'exec',callId:'c1',input:'{}'},{id:'2',kind:'message',role:'assistant',text:'checking'},{id:'3',kind:'result',callId:'c1',output:'failed',status:'error'}];
+ const items=transcriptItems(entries);assert.equal(items.length,2);assert.equal(items[0].output,'failed');assert.equal(items[0].status,'error');assert.equal(entries[0].output,undefined);
+ assert.equal(transcriptItems([{id:'4',kind:'result',callId:'missing',output:'older call'}]).length,1);
+});
+
+test('transcript markup never executes recorded HTML or loads attachments',()=>{
+ const html=transcriptText('<img src=x onerror=alert(1)>\n```html\n<script>bad()</script>\n```',esc);
+ assert.doesNotMatch(html,/<img|<script|onerror="/);assert.match(html,/&lt;img/);assert.match(html,/<pre><code>/);
+});
+
+test('opening shows loading immediately, supports filtering and retrying subsequent pages',async()=>{
+ const pending=deferred();let calls=0,lastPayload,changed=0;
+ const view=createSessionTranscriptView({esc,icon:()=>'',toast:()=>{},onChange:()=>changed++,api:async(method,payload)=>{
+  lastPayload=payload;calls++;if(calls===1)return pending.promise;if(calls===2)throw Error('读取暂时失败');return result([{id:'2',kind:'result',callId:'c1',output:'Process exited with code 1',status:'error'}]);
+ }});
+ const opening=view.open(session);assert.match(view.render(),/正在读取对话记录/);assert.ok(changed>0);
+ pending.resolve(result([{id:'1',kind:'tool',name:'exec',callId:'c1',input:'{"cmd":"test"}'},{id:'m',kind:'message',role:'user',text:'hello'}],{hasMore:true,nextCursor:'123'}));await opening;
+ assert.match(view.render(),/加载后续记录/);
+ await view.handle(action('more'));assert.equal(lastPayload.cursor,'123');assert.match(view.render(),/读取暂时失败/);
+ await view.handle(action('retry'));assert.equal(lastPayload.cursor,'123');assert.match(view.render(),/1 次失败/);assert.equal((view.render().match(/data-transcript-entry=/g)||[]).length,1);
+ await view.handle(action('filter','dialogue'));assert.doesNotMatch(view.render(),/data-transcript-entry=/);assert.match(view.render(),/hello/);
+ await view.handle(action('filter','tools'));assert.doesNotMatch(view.render(),/transcript-bubble/);assert.match(view.render(),/Process exited with code 1/);
+ view.input({id:'transcript-search',value:'no match'});assert.match(view.render(),/没有匹配的内容/);
+ await view.handle(action('back'));assert.equal(view.active(),false);
+});
+
+test('late responses cannot reopen a closed conversation or replace a new selection',async()=>{
+ const first=deferred(),second=deferred();let count=0;
+ const view=createSessionTranscriptView({esc,icon:()=>'',toast:()=>{},api:()=>++count===1?first.promise:second.promise});
+ const a=view.open(session);view.close();const b=view.open({...session,key:'codex:two',title:'另一个会话'});
+ second.resolve({...result([{id:'new',kind:'message',role:'user',text:'new content'}]),session:{...session,key:'codex:two',title:'另一个会话'}});await b;
+ first.resolve(result([{id:'old',kind:'message',role:'user',text:'stale content'}]));await a;
+ assert.match(view.render(),/另一个会话/);assert.doesNotMatch(view.render(),/stale content/);
+});
+
+test('the session title and action button both open details and preserve list selection',async()=>{
+ const view=createSessionsView({esc,icon:()=>'',toast:()=>{},api:async method=>method==='sessions'?{sessions:[session],groups:[{key:session.directoryKey,directory:session.directory,count:1}],warnings:[]}:result([{id:'1',kind:'message',role:'user',text:'hello'}])});
+ await view.refresh();await view.handle({closest:selector=>selector==='[data-session-directory]'?{dataset:{sessionDirectory:session.directoryKey}}:null});
+ const html=view.render();assert.equal((html.match(/data-session-action="view"/g)||[]).length,2);
+ await view.handle({closest:selector=>selector==='[data-session-action]'?{dataset:{sessionAction:'view',sessionKey:session.key}}:null});assert.match(view.render(),/对话时间线/);
+ await view.handle(action('back'));assert.match(view.render(),/当前目录/);assert.match(view.render(),/测试会话/);
+});

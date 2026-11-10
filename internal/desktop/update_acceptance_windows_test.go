@@ -67,13 +67,22 @@ func TestProgramUpdateAcceptance(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// A valid PE with an extra trailer distinguishes replacement from a no-op.
-			file, err := os.OpenFile(exe, os.O_APPEND|os.O_WRONLY, 0600)
+			if previous := os.Getenv("MYGATEWAY_UPDATE_ACCEPTANCE_PREVIOUS_EXE"); previous != "" {
+				copyFile(previous, exe)
+			} else {
+				// A trailer still distinguishes replacement when no previous release is supplied.
+				file, err := os.OpenFile(exe, os.O_APPEND|os.O_WRONLY, 0600)
+				if err != nil {
+					t.Fatal(err)
+				}
+				file.WriteString("previous executable sentinel")
+				file.Close()
+			}
+			previousVersion, err := exec.Command(exe, "--version").Output()
 			if err != nil {
 				t.Fatal(err)
 			}
-			file.WriteString("previous executable sentinel")
-			file.Close()
+			t.Logf("Updating %s to %s", strings.TrimSpace(string(previousVersion)), strings.TrimSpace(string(expectedVersion)))
 			oldHash, _ := updatepack.HashFile(exe)
 			preserved := map[string]string{}
 			for _, relative := range []string{"data/gateway.sqlite", "data/gateway.sqlite-wal", "data/encryption.key", "data/script/custom.js", "data/scripts/logs.sqlite", "data/usage/chunks/request-log.sqlite", "data/logs/desktop.log", "data/active-data.json", "runtime/node.exe", "runtime/webview2/msedgewebview2.exe"} {
@@ -179,16 +188,16 @@ function Start-Process {
 			if err := os.WriteFile(exitSignal, []byte("exit"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			wantStatus, wantHash := "success", expectedHash
+			wantStatus, wantHash, wantVersion := "success", expectedHash, expectedVersion
 			if mode != "success" {
-				wantStatus, wantHash = "error", oldHash
+				wantStatus, wantHash, wantVersion = "error", oldHash, previousVersion
 			}
 			deadline := time.Now().Add(45 * time.Second)
 			for {
 				raw, _ := os.ReadFile(resultPath)
 				_ = json.Unmarshal(raw, &result)
 				version, _ := os.ReadFile(output)
-				if result.Status == wantStatus && strings.TrimSpace(string(version)) == strings.TrimSpace(string(expectedVersion)) {
+				if result.Status == wantStatus && strings.TrimSpace(string(version)) == strings.TrimSpace(string(wantVersion)) {
 					break
 				}
 				if time.Now().After(deadline) {
