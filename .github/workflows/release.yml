@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing version tag, for example v0.4.29'
+        description: 'Existing version tag, for example v0.4.30'
         required: true
         type: string
 
@@ -210,12 +210,10 @@ jobs:
           $notes = @(
             '## Changes',
             '',
-            '- Keep the client page at the top after saving successfully by cancelling deferred restoration of its previous scroll position.',
-            '- Show only models returned by the latest successful upstream discovery, preserving selections and manual parameters for matching models; retain the local list on discovery failure.',
-            '- Align global log headings with their rows and align reasoning effort labels with model names.',
-            '- Document how to distinguish local gateway authentication errors from upstream INVALID_API_KEY responses.',
+            '- Probe provider connectivity without fetching the upstream model list: any HTTP response (including 401, 403, 404 and 5xx) counts as reachable, so providers without a model catalogue now pass the check and keep manually added models.',
+            '- Measure latency up to the first response header, retry once on timeout only, and fail fast on refused connections or DNS errors; the check sends no API key and no inference request.',
             '',
-            'From v0.4.18 or later, use Settings > Application updates to download the small program ZIP and restart into v0.4.29. Providers, custom scripts, usage statistics, logs, databases and encryption keys are preserved.',
+            'From v0.4.18 or later, use Settings > Application updates to download the small program ZIP and restart into v0.4.30. Providers, custom scripts, usage statistics, logs, databases and encryption keys are preserved.',
             '',
             'For v0.4.17 or earlier, install the full Setup into the original directory once. Do not uninstall first. Release assets include Setup, the program update ZIP, latest.json and SHA256SUMS.txt.'
           )

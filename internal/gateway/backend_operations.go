@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 )
 
 func (b *Backend) setClient(input M) error {
@@ -266,19 +265,14 @@ func (b *Backend) checkProviders(ctx context.Context, ids []string) ([]M, error)
 			b.checks[p.ID] = M{"status": "checking"}
 			b.mu.Unlock()
 			b.emit()
-			started := time.Now()
-			timeout, cancel := context.WithTimeout(ctx, 10*time.Second)
-			defer cancel()
-			key, e := b.Store.Secret(p)
-			var items []any
-			if e == nil {
-				items, e = Discover(timeout, p, key, b.Network.Client(20*time.Second))
-			}
-			result := M{"id": p.ID, "providerId": p.ID, "status": "success", "latencyMs": time.Since(started).Milliseconds(), "checkedAt": Now(), "httpStatus": 200, "modelCount": len(items), "error": nil}
+			// 连通性测试只探测地址是否可达：任意 HTTP 响应都算可达，
+			// 不拉取上游模型列表、不携带 Key，因此不支持模型目录的供应商也能通过。
+			status, latencyMs, e := probeReachability(ctx, p.BaseURL, b.Network.Client(0), probeTimeout, probeRetries)
+			result := M{"id": p.ID, "providerId": p.ID, "status": "success", "latencyMs": latencyMs, "checkedAt": Now(), "httpStatus": status, "error": nil}
 			if e != nil {
 				result["status"] = "error"
 				result["httpStatus"] = nil
-				result["error"] = SanitizeError(e.Error(), key)
+				result["error"] = SanitizeError(probeFailureMessage(e, probeTimeout))
 			}
 			results[index] = result
 			b.mu.Lock()
