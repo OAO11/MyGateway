@@ -315,9 +315,14 @@ func AtomicWrite(file string, data []byte) error {
 	}
 	return os.Rename(tmp, file)
 }
-func MarkDirty(state *State) {
-	for _, v := range state.SyncStatus {
-		v["dirty"] = true
+
+// With no client IDs, shared configuration changes invalidate every client.
+// Saving a single client's routing must only invalidate that client's status.
+func MarkDirty(state *State, clients ...string) {
+	for id, v := range state.SyncStatus {
+		if len(clients) == 0 || slices.Contains(clients, id) {
+			v["dirty"] = true
+		}
 	}
 }
 func ProviderByID(state State, id string) (Provider, error) {

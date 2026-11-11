@@ -86,9 +86,8 @@ function empty(title,desc,button=false){return `<div class="empty"><div class="e
 function heading(title,desc,buttons=''){return `<div class="page-heading">${title==='客户端'?`<span class="heading-emblem">${icon('plug')}</span>`:''}<div><h1>${title}</h1><p>${desc}</p></div><div class="heading-actions">${buttons}</div></div>`;}
 const providersView=createProvidersView({getState:()=>state,esc,icon,heading,empty});
 const providerSorting=mountProviderSorting({root:query('#content'),getOrder:()=>state.providers.map(provider=>provider.id),save:order=>api('saveProviderOrder',order),onSaved:()=>toast('供应商顺序已保存'),onError:error=>toast(error.message,true),onSettled:()=>refresh(),onCancel:()=>render()});
-const providerTable=providers=>providersView.table(providers);
 const clientUpdates=createClientUpdateController({getState:()=>state,invoke:api,refresh:()=>refresh(),onChange:()=>render(),onNotice:toast});
-const overviewView=createOverviewView({getState:()=>clientUpdates.snapshot(),esc,icon,clientLogo,syncBadge,providerTable});
+const overviewView=createOverviewView({getState:()=>clientUpdates.snapshot(),esc,icon,clientLogo,syncBadge});
 function overview(){return overviewView.render();}
 function providersPage(){return providersView.render();}
 const modelPlazaView=createModelPlazaView({getState:()=>state,esc,icon,heading,storage:window.localStorage,toast});

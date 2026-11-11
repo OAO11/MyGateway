@@ -19,7 +19,7 @@ function artwork(kind) {
  return `<span class="overview-art overview-art-${kind}" aria-hidden="true"><svg viewBox="0 0 46 46" fill="url(#${id})"><defs><linearGradient id="${id}" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#71bdff"/><stop offset=".5" stop-color="#4081ff"/><stop offset="1" stop-color="#3455ed"/></linearGradient></defs>${shapes[kind]}</svg></span>`;
 }
 
-export function createOverviewView({getState, esc, icon, clientLogo, syncBadge, providerTable}) {
+export function createOverviewView({getState, esc, icon, clientLogo, syncBadge}) {
  function clientCard(client, state) {
   const routes = routesFor(state, client);
   const config = state.clients[client];
@@ -51,14 +51,11 @@ export function createOverviewView({getState, esc, icon, clientLogo, syncBadge, 
    {label: '本次请求', value: requests, unit: '次', note: requests ? '查看模型请求与响应记录' : '等待第一个模型请求', art: 'activity', target: 'global-logs'}
   ];
   return `<div class="overview-dashboard">
-   <div class="page-heading overview-heading"><div><h1>让每个模型，各就其位。</h1><p>在一个地方管理供应商，让你熟悉的编程工具无缝接入。</p></div><div class="heading-actions"><button type="button" class="button primary" data-action="add">${icon('plus')}添加供应商</button></div></div>
+   <div class="page-heading overview-heading"><div><h1>让每个模型，各就其位。</h1><p>在一个地方管理供应商，让你熟悉的客户端无缝接入。</p></div><div class="heading-actions"><button type="button" class="button primary" data-action="add">${icon('plus')}添加供应商</button></div></div>
    <section class="stats" aria-label="工作台概览">${stats.map(stat => `<button type="button" class="stat stat-link" data-action="page" data-page="${stat.target}" aria-label="${stat.label} ${stat.value}${stat.unit}，查看详情"><span class="stat-label">${artwork(stat.art)}<span>${stat.label}</span><span class="stat-arrow">${icon('arrow')}</span></span><span class="stat-value">${stat.value}<small>${stat.unit}</small></span><span class="stat-note">${stat.note}</span></button>`).join('')}</section>
-   <section class="overview-tools" aria-labelledby="overview-tools-title"><div class="section-heading"><h2 id="overview-tools-title">你的编程工具</h2><button type="button" class="text-button" data-action="page" data-page="clients">管理接入 ${icon('arrow')}</button></div>
+   <section class="overview-tools" aria-labelledby="overview-tools-title"><div class="section-heading"><h2 id="overview-tools-title">客户端</h2><button type="button" class="text-button" data-action="page" data-page="clients">管理接入 ${icon('arrow')}</button></div>
     ${clientUpdateAllView(state, esc, artwork('rocket'))}
     <div class="client-grid">${clients.map(client => clientCard(client, state)).join('')}</div>
-   </section>
-   <section class="panel overview-providers" aria-labelledby="overview-providers-title"><div class="panel-head"><h2 id="overview-providers-title">供应商 <span class="count">${state.providers.length}</span></h2><button type="button" class="text-button" data-action="page" data-page="providers">查看全部 ${icon('arrow')}</button></div>
-    ${state.providers.length ? `<div class="overview-provider-list">${providerTable(state.providers.slice(0, 4))}</div>` : `<div class="empty overview-empty">${artwork('server')}<h3>从你的第一个供应商开始</h3><p>只需上游 URL 和 API Key，获取模型，选择供应商，其余交给 My Gateway。</p><button type="button" class="button secondary" data-action="add">${icon('plus')}添加第一个供应商</button></div>`}
    </section>
   </div>`;
  }

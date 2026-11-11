@@ -78,7 +78,7 @@ func (b *Backend) setClient(input M) error {
 			next.ActiveProviderID = ""
 		}
 		s.Clients[id] = next
-		MarkDirty(s)
+		MarkDirty(s, id)
 		return nil
 	})
 }

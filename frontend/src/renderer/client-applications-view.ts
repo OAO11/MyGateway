@@ -1,5 +1,5 @@
 import {query, queryAll} from "../dom.ts";
-import {APP_IDS,CLIENT_REGISTRY} from '../core/client-registry.ts';
+import {clientApplicationGroups,CLIENT_REGISTRY} from '../core/client-registry.ts';
 import {clientIcon} from './client-icons.ts';
 import {clientUpdateView,clientUpdateAllView,clientUpdateProgress,clientCheckProgress} from './client-update-view.ts';
 import {clientUpdating,clientChecking,clientManagementBusy} from '../core/client-update-state.ts';
@@ -8,7 +8,7 @@ export function createClientApplicationsView({getState,esc,icon,routing,syncBadg
  const open=new Set();
  function capture(){for(const el of queryAll('[data-client-config]')){if(el.open)open.add(el.dataset.clientConfig);else open.delete(el.dataset.clientConfig);}}
  function render(){
-  const state=getState(),busy=clientManagementBusy(state),installed=APP_IDS.filter(id=>state.clientsDetected?.[id]?.installed),missing=APP_IDS.filter(id=>!state.clientsDetected?.[id]?.installed);
+  const state=getState(),busy=clientManagementBusy(state),{installed,missing}=clientApplicationGroups(state);
   function row(client){
    const locked=clientUpdating(state,client),checking=clientChecking(state,client),entry=CLIENT_REGISTRY[client],info=state.clientsDetected?.[client],cap=state.clientInstallations?.[client]||{},operation=state.clientOperations?.[client],error=operation?.error,detected=!!info,configurable=entry.routing&&!!info?.installed;
    const actions=info?.installed?`<button type="button" class="button danger secondary small" data-action="uninstall-client" data-client="${client}" ${busy||!cap.canUninstall?'disabled':''} title="${esc(cap.canUninstall?'卸载此 npm 客户端':cap.reason||'未确认当前 npm 安装，无法在此卸载')}">${icon('trash')}卸载</button>`:`<button type="button" class="button primary small" data-action="install-client" data-client="${client}" ${busy||!detected?'disabled':''}>${icon('download')}安装</button>`;

@@ -21,4 +21,6 @@ export function clientProtocol(client,provider,model){
  if(client==='opencode')return model.opencodeProtocol||'chat';
  return ['responses','messages','chat'].find(protocol=>provider.protocols.includes(protocol))||null;
 }
-export function visibleClientIds(state){return CLIENT_IDS.filter(id=>CLIENT_REGISTRY[id].alwaysVisible||state.clientsDetected?.[id]?.installed||state.syncStatus?.[id]||state.backups?.some(b=>b.client===id)||state.clients?.[id]?.modelIds?.length);}
+// Both pages use the application catalog order, with installed clients first.
+export function clientApplicationGroups(state){return {installed:APP_IDS.filter(id=>state.clientsDetected?.[id]?.installed),missing:APP_IDS.filter(id=>!state.clientsDetected?.[id]?.installed)};}
+export function visibleClientIds(state){const {installed,missing}=clientApplicationGroups(state);return [...installed,...missing].filter(id=>CLIENT_IDS.includes(id)).filter(id=>CLIENT_REGISTRY[id].alwaysVisible||state.clientsDetected?.[id]?.installed||state.syncStatus?.[id]||state.backups?.some(b=>b.client===id)||state.clients?.[id]?.modelIds?.length);}
