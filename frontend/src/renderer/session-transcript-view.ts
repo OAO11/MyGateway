@@ -102,7 +102,7 @@ export function createSessionTranscriptView({api,esc,icon,toast,onChange=()=>{}}
    case 'filter':filter=button.dataset.value;scrollTop=0;resetViewport=true;break;
    case 'expand':openAll=!openAll;opened=openAll?new Set(transcriptItems(entries).filter(e=>e.kind==='tool'||e.kind==='result').map(e=>e.id)):new Set();resetExpansion=true;break;
    case 'bottom':{const area=target.closest('.transcript-page')?.querySelector('.transcript-scroll');if(area){area.scrollTop=area.scrollHeight;scrollTop=area.scrollTop;}break;}
-   case 'resume':await api('copySession',{key:session.key,directoryKey:session.directoryKey,type:'command'});toast('PowerShell 恢复命令已复制');break;
+   case 'resume':await api('copySession',{key:session.key,directoryKey:session.directoryKey,type:'command'});toast('恢复命令已复制；请在对应项目目录的终端执行');break;
   }return true;
  }
  function input(target){if(target.id!=='transcript-search')return false;search=target.value;scrollTop=0;resetViewport=true;return true;}

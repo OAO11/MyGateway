@@ -33,7 +33,7 @@ Copy-Item -LiteralPath LICENSE,README.md -Destination build\bin
 & (Join-Path $PSScriptRoot 'prepare-webview2.ps1')
 Invoke-Checked 'node' @('scripts/third-party-notices.mjs')
 $exeInfo = (Get-Item -LiteralPath build\bin\MyGateway.exe).VersionInfo
-if ($exeInfo.FileVersion -ne '0.4.24.0') { throw 'EXE version resource verification failed' }
+if ($exeInfo.FileVersion -ne '0.4.25.0') { throw 'EXE version resource verification failed' }
 if ($Setup) {
  if (-not $NsisPath) {
   $nsisCommand = Get-Command makensis -ErrorAction SilentlyContinue
@@ -45,7 +45,7 @@ if ($Setup) {
  }
  if (-not $NsisPath -or -not (Test-Path -LiteralPath $NsisPath)) { throw 'NSIS 3 not found; supply -NsisPath' }
  Invoke-Checked $NsisPath @('/INPUTCHARSET','UTF8','/V2','packaging/windows/installer.nsi')
- $setupFile = Join-Path $buildRoot 'release\My-Gateway-Setup-0.4.24-win-x64.exe'
- & (Join-Path $PSScriptRoot 'build-update.ps1') -Version '0.4.24'
+ $setupFile = Join-Path $buildRoot 'release\My-Gateway-Setup-0.4.25-win-x64.exe'
+ & (Join-Path $PSScriptRoot 'build-update.ps1') -Version '0.4.25'
 }
 Write-Output "Built: $buildRoot\build\bin\MyGateway.exe"

@@ -540,20 +540,18 @@ func ScanSessions(ctx context.Context, paths SessionPaths) (SessionScan, error) 
 	slices.SortFunc(result.Groups, func(a, b M) int { return strings.Compare(str(b["updatedAt"]), str(a["updatedAt"])) })
 	return result, ctx.Err()
 }
-func ResumeCommand(s Session, exe string) (string, error) {
+
+// ResumeCommand returns a portable command for the terminal's current directory.
+// IDs are restricted to shell-safe session identifiers before interpolation.
+func ResumeCommand(s Session) (string, error) {
 	if !s.Resumable || directoryKey(s.Directory) == "" || (!uuidID.MatchString(s.ID) && !(s.Client == "opencode" && ocID.MatchString(s.ID))) {
 		return "", errors.New("会话目录或 ID 无效")
-	}
-	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
-	command := s.Client
-	if filepath.IsAbs(exe) {
-		command = "& " + quote(exe)
 	}
 	arg := map[string]string{"codex": "resume", "claude": "--resume", "opencode": "--session"}[s.Client]
 	if arg == "" {
 		return "", errors.New("未知会话客户端")
 	}
-	return "& { Set-Location -LiteralPath " + quote(s.Directory) + " -ErrorAction Stop; " + command + " " + arg + " " + quote(s.ID) + " }", nil
+	return s.Client + " " + arg + " " + s.ID, nil
 }
 
 type SessionManager struct {

@@ -109,7 +109,7 @@ func BuildClientConfig(client string, state State, paths ClientPaths, current ma
 	root := fmt.Sprintf("http://127.0.0.1:%d", state.Port)
 	out := map[string]M{}
 	for _, key := range configFileKeys(client) {
-		out[key] = copyOf(current[key])
+		out[key] = cloneConfig(current[key])
 		if out[key] == nil {
 			out[key] = M{}
 		}

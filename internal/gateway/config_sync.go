@@ -98,7 +98,7 @@ func same(a, b any) bool {
 func setField(m M, keys []string, field configField) M {
 	if len(keys) == 0 {
 		if field.Exists {
-			return copyOf(object(field.Value))
+			return cloneConfig(object(field.Value))
 		}
 		return M{}
 	}
@@ -113,7 +113,7 @@ func setField(m M, keys []string, field configField) M {
 	}
 	last := keys[len(keys)-1]
 	if field.Exists {
-		target[last] = copyOf(field.Value)
+		target[last] = cloneConfig(field.Value)
 	} else {
 		delete(target, last)
 	}
@@ -411,10 +411,10 @@ func (s *ConfigSync) Plan(client string, state State, restoring bool) (*ConfigPl
 		edits := []configEdit{}
 		for _, keys := range paths {
 			c, d, b := getField(cur, keys), getField(dst, keys), getField(baseline, keys)
-			if same(c, d) {
+			if sameConfig(c, d, format) {
 				continue
 			}
-			soft := !restoring && prior && reflect.DeepEqual(keys, []string{"model"}) && same(d, getField(intent, keys))
+			soft := !restoring && prior && reflect.DeepEqual(keys, []string{"model"}) && sameConfig(d, getField(intent, keys), format)
 			valid := false
 			if soft {
 				v := str(c.Value)
@@ -437,12 +437,12 @@ func (s *ConfigSync) Plan(client string, state State, restoring bool) (*ConfigPl
 			if valid {
 				continue
 			}
-			if prior && !same(c, b) {
+			if prior && !sameConfig(c, b, format) {
 				plan.Conflicts = append(plan.Conflicts, M{"file": s.Paths[key], "field": strings.Join(keys, "."), "reason": "受管字段已被外部修改"})
 			}
 			edits = append(edits, configEdit{keys, d})
 		}
-		merged := copyOf(cur)
+		merged := cloneConfig(cur)
 		for _, edit := range edits {
 			merged = setField(merged, edit.Keys, edit.Field)
 		}
@@ -469,13 +469,13 @@ func (s *ConfigSync) Plan(client string, state State, restoring bool) (*ConfigPl
 		if e != nil {
 			return nil, e
 		}
-		if restoring && same(cur, baseline) {
-			unmanaged, oldUnmanaged := copyOf(cur), copyOf(original)
+		if restoring && sameConfig(cur, baseline, format) {
+			unmanaged, oldUnmanaged := cloneConfig(cur), cloneConfig(original)
 			for _, p := range paths {
 				unmanaged = setField(unmanaged, p, configField{})
 				oldUnmanaged = setField(oldUnmanaged, p, configField{})
 			}
-			if same(unmanaged, oldUnmanaged) {
+			if sameConfig(unmanaged, oldUnmanaged, format) {
 				content = originalBytes
 			}
 		}

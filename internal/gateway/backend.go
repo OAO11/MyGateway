@@ -547,9 +547,8 @@ func (b *Backend) Invoke(ctx context.Context, method string, payload any) (any, 
 			if session.Key == str(input["key"]) && session.DirectoryKey == str(input["directoryKey"]) {
 				text := session.ID
 				if input["type"] != "id" {
-					detected, _, _, _, _ := b.Clients.Snapshot()
 					var e error
-					text, e = ResumeCommand(session, str(detected[session.Client]["path"]))
+					text, e = ResumeCommand(session)
 					if e != nil {
 						return nil, e
 					}
