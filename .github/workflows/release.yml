@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing version tag, for example v0.4.26'
+        description: 'Existing version tag, for example v0.4.27'
         required: true
         type: string
 
@@ -210,13 +210,13 @@ jobs:
           $notes = @(
             '## Changes',
             '',
-            '- Remove the supplier list from the bottom of the workbench and rename Your coding tools to Clients.',
-            '- Use the same installed-first client ordering on the workbench and the Clients page.',
-            '- Save and sync each client independently so configuring Codex no longer marks Claude as needing synchronization, or vice versa.',
-            '- Preserve other client settings and status on successful or failed sync; shared provider or gateway changes still require resynchronization.',
+            '- Collapse a client configuration panel after saving and synchronizing successfully; preserve the panel on errors or cancellation.',
+            '- Automatically check for new application releases every five minutes while running and show the update action in the persistent sidebar.',
+            '- Keep detected releases and download retries intact when background checks encounter temporary network failures.',
+            '- Display session messages as left/right chat bubbles with avatars, timestamps and individual copy actions, while keeping tool records collapsible.',
             '- Verify upgrading from the currently published release, restart, rollback, cache cleanup and unchanged user data.',
             '',
-            'From v0.4.18 or later, use Settings > Application updates to download the small program ZIP and restart into v0.4.26. Providers, custom scripts, usage statistics, logs, databases and encryption keys are preserved.',
+            'From v0.4.18 or later, use Settings > Application updates to download the small program ZIP and restart into v0.4.27. Providers, custom scripts, usage statistics, logs, databases and encryption keys are preserved.',
             '',
             'For v0.4.17 or earlier, install the full Setup into the original directory once. Do not uninstall first. Release assets include Setup, the program update ZIP, latest.json and SHA256SUMS.txt.'
           )

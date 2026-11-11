@@ -1,6 +1,7 @@
+import {saveClientRouting} from './client-save-controller.ts';
 import {createRefreshController,backgroundViewKey} from './refresh-controller.ts';
 import './session-transcript.css';
-import {appUpdateBusy,renderAppUpdateProgress} from './app-update-view.ts';
+import {appUpdateBusy,renderAppUpdateNotice} from './app-update-view.ts';
 import type {GatewayMethod, MethodResult, AppSnapshot} from "../contracts.ts";
 import {eventElement, formField} from "../dom.ts";
 import {query, queryAll} from "../dom.ts";
@@ -97,12 +98,9 @@ function clientsPage(){return heading('客户端','管理本机客户端的安�
 const settingsView=createSettingsView({getState:()=>state,esc,heading,names,visibleClientIds,icon});
 function settingsPage(){return settingsView.render();}
 function renderUpdateNotice(){
- const slot=$('#app-update-notice'); if(!slot)return;
- const update=state?.appUpdate;
- if(!update||(!appUpdateBusy(update)&&(!update.showNotice||!update.available))){slot.innerHTML='';slot.hidden=true;return;}
- slot.hidden=false;
- if(appUpdateBusy(update)){slot.innerHTML='<div class="app-update-notice"><div class="app-update-notice-title">正在更新 My Gateway</div>'+renderAppUpdateProgress(update)+'</div>';return;}
- slot.innerHTML='<div class="app-update-notice"><div class="app-update-notice-title">发现新版本 v'+esc(update.latestVersion)+'</div><div class="app-update-notice-text">'+(update.status==='error'?esc(update.error):'可立即更新，现有数据会保留。')+'</div><div class="app-update-notice-actions"><button type="button" class="button primary small" data-action="install-app-update">'+icon('download')+(update.status==='error'?'重试更新':'立即更新')+'</button><button type="button" class="text-button" data-action="dismiss-app-update">稍后更新</button></div></div>';
+ const slot=$('#app-update-notice');if(!slot)return;
+ const html=renderAppUpdateNotice(state?.appUpdate,esc,icon);
+ slot.innerHTML=html;slot.hidden=!html;
 }
 function render(){
  if(!state||confirmationUI.isOpen()||sessionsView.isDeleting()||providerSorting.isActive())return;
@@ -184,7 +182,7 @@ document.addEventListener('click',e=>{const b=eventElement(e)?.closest<HTMLButto
  case 'delete':case 'delete-providers':{b.disabled=true;try{const batch=b.dataset.action==='delete-providers',r=await api(batch?'deleteProviders':'deleteProvider',batch?providersView.selection():b.dataset.id);if(!r.cancelled){clientRouting.reset();await refresh();toast((batch?'已删除 '+r.count+' 个供应商':'供应商已删除')+'，请在客户端页同步受影响的配置');}}finally{if(b.isConnected)b.disabled=false;}}break;
  case 'mode':clientRouting.mode(b.dataset.client,b.dataset.mode);render();break;
  case 'discard-routing':clientRouting.discard(b.dataset.client);render();break;
- case 'save-routing':{b.disabled=true;try{const r=await api('setClient',clientRouting.payload(b.dataset.client));clientRouting.discard(b.dataset.client);await refresh();showAutoSync(r);}finally{if(b.isConnected)b.disabled=false;}break;}
+ case 'save-routing':{b.disabled=true;try{await saveClientRouting(b.dataset.client,{api,routing:clientRouting,applications:clientApplications,refresh,showResult:showAutoSync});}finally{if(b.isConnected)b.disabled=false;}break;}
  case 'sync':await doSync(b.dataset.client);break;
  case 'restore':await restore(b.dataset.client);break;
  case 'toggle-client-config':clientApplications.toggle(b.dataset.client);break;

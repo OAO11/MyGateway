@@ -25,8 +25,9 @@ export function transcriptText(text:string,esc:(value:unknown)=>string){
 }
 const names={codex:'Codex',claude:'Claude Code',opencode:'OpenCode'};
 const date=(value?:string)=>value&&!Number.isNaN(Date.parse(value))?new Date(value).toLocaleString():'';
+const messageDate=(value?:string)=>value&&!Number.isNaN(Date.parse(value))?new Date(value).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'';
 const statusLabel=(status?:string)=>({error:'失败',failed:'失败',success:'成功',completed:'已完成',running:'执行中',pending:'等待中'}[status||'']||'已记录');
-export function createSessionTranscriptView({api,esc,icon,toast,onChange=()=>{}}){
+export function createSessionTranscriptView({api,esc,icon,toast,onChange=()=>{},copyText=(text:string)=>navigator.clipboard.writeText(text)}){
  let session:Session|null=null,entries:SessionEntry[]=[],warnings:string[]=[],cursor='',hasMore=false,loading=false,error='',request=0,filter='all',search='',scrollTop=0,opened=new Set<string>(),openAll=false,focusHeading=false,resetViewport=false,resetExpansion=false;
  const active=()=>session!==null;
  async function load(reset=false){
@@ -69,7 +70,11 @@ export function createSessionTranscriptView({api,esc,icon,toast,onChange=()=>{}}
    <div class="transcript-scroll" tabindex="0" aria-label="对话时间线" aria-busy="${loading}">
     ${visible.map(entry=>{
      if(entry.kind==='event')return `<div class="transcript-event">${esc(entry.text)} <time>${esc(date(entry.time))}</time></div>`;
-     if(entry.kind==='message')return `<article class="transcript-message ${entry.role==='user'?'is-user':'is-assistant'}"><div class="transcript-message-meta"><strong>${entry.role==='user'?'你':names[session.client]}</strong><time>${esc(date(entry.time))}</time>${entry.phase==='commentary'?'<span class="badge">执行过程</span>':''}</div><div class="transcript-bubble">${transcriptText(entry.text,esc)}</div></article>`;
+     if(entry.kind==='message'){
+      const user=entry.role==='user',name=user?'你':names[session.client];
+      const avatar=user?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>':clientIcon(session.client);
+      return `<article class="transcript-message ${user?'is-user':'is-assistant'}" aria-label="${esc(name)}的消息"><div class="transcript-avatar" aria-hidden="true">${avatar}</div><div class="transcript-message-content"><div class="transcript-message-meta"><strong>${esc(name)}</strong><time title="${esc(date(entry.time))}">${esc(messageDate(entry.time))}</time><button type="button" class="transcript-copy" data-transcript-action="copy-message" data-message-id="${esc(entry.id)}" aria-label="复制消息" title="复制消息">${icon('copy')}</button>${entry.phase==='commentary'?'<span class="badge">执行过程</span>':''}</div><div class="transcript-bubble">${transcriptText(entry.text,esc)}</div></div></article>`;
+     }
      const failed=['error','failed'].includes(entry.status);
      return `<details class="transcript-tool ${failed?'is-error':''}" data-transcript-entry="${esc(entry.id)}" ${opened.has(entry.id)?'open':''}><summary><span class="transcript-tool-dot"></span><strong>${esc(entry.name||'工具输出')}</strong><span class="transcript-tool-status">${statusLabel(entry.status)}</span><time>${esc(date(entry.time))}</time></summary>${opened.has(entry.id)?toolBody(entry):''}</details>`;
     }).join('')}
@@ -102,6 +107,11 @@ export function createSessionTranscriptView({api,esc,icon,toast,onChange=()=>{}}
    case 'filter':filter=button.dataset.value;scrollTop=0;resetViewport=true;break;
    case 'expand':openAll=!openAll;opened=openAll?new Set(transcriptItems(entries).filter(e=>e.kind==='tool'||e.kind==='result').map(e=>e.id)):new Set();resetExpansion=true;break;
    case 'bottom':{const area=target.closest('.transcript-page')?.querySelector('.transcript-scroll');if(area){area.scrollTop=area.scrollHeight;scrollTop=area.scrollTop;}break;}
+   case 'copy-message':{
+    const entry=entries.find(e=>e.kind==='message'&&e.id===button.dataset.messageId);
+    if(entry){try{await copyText(entry.text||'');toast('消息已复制');}catch{toast('复制失败，请选择消息后按 Ctrl+C',true);}}
+    break;
+   }
    case 'resume':await api('copySession',{key:session.key,directoryKey:session.directoryKey,type:'command'});toast('恢复命令已复制；请在对应项目目录的终端执行');break;
   }return true;
  }

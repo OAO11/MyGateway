@@ -111,3 +111,16 @@ test('program updates and runtime upgrades show the selected package type',()=>{
  state.appUpdate.packageKind='setup';
  assert.match(view.render(),/正在下载安装包（含运行库）/);
 });
+
+
+test('background updates are announced outside settings without opening a modal',async()=>{
+ const {renderAppUpdateNotice}=await import('../src/renderer/app-update-view.ts');
+ const {backgroundViewKey}=await import('../src/renderer/refresh-controller.ts');
+ const before={runtime:{},appUpdate:{supported:true,status:'current',available:false,showNotice:false}};
+ const after={...before,appUpdate:{supported:true,status:'available',available:true,showNotice:true,latestVersion:'0.4.27'}};
+ for(const page of ['overview','clients','sessions','providers'])assert.equal(backgroundViewKey(before,page),backgroundViewKey(after,page),'update detection must not rebuild '+page);
+ const render=update=>renderAppUpdateNotice(update,String,()=> '');
+ assert.equal(render(before.appUpdate),'');assert.match(render(after.appUpdate),/发现新版本 v0.4.27/);assert.match(render(after.appUpdate),/立即更新/);assert.doesNotMatch(render(after.appUpdate),/<dialog/);
+ assert.equal(render({...after.appUpdate,showNotice:false}),'');
+ assert.match(settings('current',true).view.render(),/每 5 分钟自动检查/);
+});

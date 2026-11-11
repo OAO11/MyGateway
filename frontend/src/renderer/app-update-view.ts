@@ -18,3 +18,10 @@ export function renderAppUpdateProgress(update:Partial<AppUpdateStatus>){
  const size=bytes(update.downloaded)+(update.total>0?' / '+bytes(update.total):'');
  return '<div class="app-update-progress"><div class="app-update-progress-label"><span role="status">'+label+'</span><strong>'+progress+'%</strong></div><progress value="'+progress+'" max="100" aria-label="更新包下载进度">'+progress+'%</progress><div class="app-update-progress-size">'+size+'</div></div>';
 }
+
+// Mounted in the persistent sidebar, independent of the currently open page.
+export function renderAppUpdateNotice(update:Partial<AppUpdateStatus>|undefined,esc,icon){
+ if(!update||(!appUpdateBusy(update)&&(!update.showNotice||!update.available)))return '';
+ if(appUpdateBusy(update))return '<div class="app-update-notice"><div class="app-update-notice-title">正在更新 My Gateway</div>'+renderAppUpdateProgress(update)+'</div>';
+ return '<div class="app-update-notice" role="status" aria-live="polite"><div class="app-update-notice-title">发现新版本 v'+esc(update.latestVersion)+'</div><div class="app-update-notice-text">'+(update.status==='error'?esc(update.error):'可立即更新，现有数据会保留。')+'</div><div class="app-update-notice-actions"><button type="button" class="button primary small" data-action="install-app-update">'+icon('download')+(update.status==='error'?'重试更新':'立即更新')+'</button><button type="button" class="text-button" data-action="dismiss-app-update">稍后更新</button></div></div>';
+}

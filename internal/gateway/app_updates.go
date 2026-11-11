@@ -107,6 +107,10 @@ type AppUpdater struct {
 	status              AppUpdateStatus
 	release             *updateRelease
 	busy, closed        bool
+	started             bool
+	checking            bool
+	autoCheckDelay      time.Duration
+	autoCheckInterval   time.Duration
 	checkAgain          bool
 	downloadIdleTimeout time.Duration
 	downloadRetryDelay  time.Duration
@@ -115,7 +119,7 @@ type AppUpdater struct {
 func NewAppUpdater(ctx context.Context, store *Store, network *Network, version string, supported bool, launch func(string) error, changed func()) *AppUpdater {
 	client := network.Client(0)
 	client.CheckRedirect = updateRedirect
-	updater := &AppUpdater{ctx: ctx, store: store, http: client, downloadIdleTimeout: 45 * time.Second, downloadRetryDelay: 2 * time.Second, apiBase: "https://api.github.com", launch: launch, changed: changed, status: AppUpdateStatus{CurrentVersion: version, Status: "idle", Supported: supported}}
+	updater := &AppUpdater{autoCheckDelay: 5 * time.Second, autoCheckInterval: 5 * time.Minute, ctx: ctx, store: store, http: client, downloadIdleTimeout: 45 * time.Second, downloadRetryDelay: 2 * time.Second, apiBase: "https://api.github.com", launch: launch, changed: changed, status: AppUpdateStatus{CurrentVersion: version, Status: "idle", Supported: supported}}
 	// Keep a failed post-exit installation visible on the next launch.
 	raw, err := os.ReadFile(filepath.Join(store.Dir, "temp", "updates", "update-result.json"))
 	var result struct{ Status, Error string }
@@ -162,10 +166,11 @@ func (u *AppUpdater) preferences() UpdateSettings {
 }
 func (u *AppUpdater) Start() {
 	u.mu.Lock()
-	if u.closed {
+	if u.closed || u.started || u.ctx.Err() != nil {
 		u.mu.Unlock()
 		return
 	}
+	u.started = true
 	u.tasks.Add(2)
 	u.mu.Unlock()
 	go func() {
@@ -186,7 +191,7 @@ func (u *AppUpdater) Start() {
 	}()
 	go func() {
 		defer u.tasks.Done()
-		timer := time.NewTimer(5 * time.Second)
+		timer := time.NewTimer(u.autoCheckDelay)
 		defer timer.Stop()
 		select {
 		case <-u.ctx.Done():
@@ -194,40 +199,46 @@ func (u *AppUpdater) Start() {
 		case <-timer.C:
 		}
 		if u.Snapshot().Error == "" {
-			u.Check()
+			u.startCheck(true)
 		}
-		ticker := time.NewTicker(6 * time.Hour)
+		ticker := time.NewTicker(u.autoCheckInterval)
 		defer ticker.Stop()
 		for {
 			select {
 			case <-u.ctx.Done():
 				return
 			case <-ticker.C:
-				u.Check()
+				u.startCheck(true)
 			}
 		}
 	}()
 }
-func (u *AppUpdater) Wait() { u.mu.Lock(); u.closed = true; u.mu.Unlock(); u.tasks.Wait() }
-func (u *AppUpdater) Check() bool {
+func (u *AppUpdater) Wait()       { u.mu.Lock(); u.closed = true; u.mu.Unlock(); u.tasks.Wait() }
+func (u *AppUpdater) Check() bool { return u.startCheck(false) }
+
+func (u *AppUpdater) startCheck(background bool) bool {
 	u.mu.Lock()
-	if u.closed || u.busy || u.ctx.Err() != nil {
+	if u.closed || u.busy || u.ctx.Err() != nil || (background && u.status.Status == "error" && u.release != nil) {
 		u.mu.Unlock()
 		return false
 	}
 	u.busy = true
-	u.status.Status = "checking"
-	u.status.Error = ""
-	u.status.Retrying = false
-	u.status.Attempt = 0
-	u.status.MaxAttempts = maxSetupDownloadAttempts
+	u.checking = true
+	// Background polling must not flicker the notice or erase a failed download's retry.
+	if !background {
+		u.status.Status = "checking"
+		u.status.Error = ""
+		u.status.Retrying = false
+		u.status.Attempt = 0
+		u.status.MaxAttempts = maxSetupDownloadAttempts
+	}
 	u.tasks.Add(1)
 	u.mu.Unlock()
 	u.emit()
-	go func() { defer u.tasks.Done(); u.check() }()
+	go func() { defer u.tasks.Done(); u.check(background) }()
 	return true
 }
-func (u *AppUpdater) check() {
+func (u *AppUpdater) check(background bool) {
 	for {
 		ctx, cancel := context.WithTimeout(u.ctx, 30*time.Second)
 		release, e := u.latest(ctx)
@@ -238,11 +249,20 @@ func (u *AppUpdater) check() {
 		retry := u.checkAgain && !u.closed && u.ctx.Err() == nil
 		u.checkAgain = false
 		if retry {
+			background = false
 			u.mu.Unlock()
 			continue
 		}
 		u.busy = false
+		u.checking = false
 		u.status.CheckedAt = Now()
+		// A transient poll failure must not remove an already discovered update or
+		// hide an installation failure that the user still needs to see.
+		if e != nil && background && (u.release != nil || u.status.Error != "") {
+			u.mu.Unlock()
+			u.emit()
+			return
+		}
 		if e != nil {
 			u.release = nil
 			u.status.LatestVersion = ""
@@ -373,7 +393,7 @@ func (u *AppUpdater) SaveSettings(input M) error {
 		u.mu.Unlock()
 		return errors.New("应用正在退出")
 	}
-	if u.busy && u.status.Status != "checking" {
+	if u.busy && !u.checking {
 		u.mu.Unlock()
 		return errors.New("正在下载或安装更新，请完成后再修改凭据")
 	}

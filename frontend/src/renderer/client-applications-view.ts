@@ -22,5 +22,11 @@ export function createClientApplicationsView({getState,esc,icon,routing,syncBadg
   return clientUpdateAllView(state,esc,icon('info'))+group(installed,'已安装','installed')+group(missing,'未安装','missing');
  }
  function toggle(client){if(clientUpdating(getState(),client))return;const element=query('[data-client-config="'+client+'"]') as HTMLDetailsElement;if(!element)return;element.open=!element.open;for(const button of queryAll('[data-action="toggle-client-config"][data-client="'+client+'"]'))button.setAttribute('aria-expanded',String(element.open));if(element.open)open.add(client);else open.delete(client);}
- return{render,capture,toggle};
+ function close(client){
+  open.delete(client);
+  const element=query('[data-client-config="'+client+'"]') as HTMLDetailsElement;
+  if(element)element.open=false;
+  for(const button of queryAll('[data-action="toggle-client-config"][data-client="'+client+'"]'))button.setAttribute('aria-expanded','false');
+ }
+ return{render,capture,toggle,close};
 }

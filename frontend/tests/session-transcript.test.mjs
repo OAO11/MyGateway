@@ -62,3 +62,23 @@ test('collapsed tool bodies are generated only when opened and stay safe after f
  assert.match(view.render(),/large output/);target.open=false;view.toggle(target);assert.equal(body,null);assert.doesNotMatch(view.render(),/large output/);
  view.input({id:'transcript-search',value:'large output'});assert.match(view.render(),/data-transcript-entry="long"/);assert.doesNotMatch(view.render(),/没有匹配的内容/);
 });
+
+
+test('chat bubbles include avatars, timestamps and copy the exact original message safely',async()=>{
+ const copied=[],notices=[];
+ const raw='<img src=x onerror=alert(1)>\n```js\nconst x = 1;\n```';
+ const view=createSessionTranscriptView({esc,icon:()=>'',toast:(...args)=>notices.push(args),copyText:async text=>copied.push(text),api:async()=>result([{id:'u',kind:'message',role:'user',text:'Question',time:'2026-11-11T02:30:00Z'},{id:'a',kind:'message',role:'assistant',text:raw,time:'2026-11-11T02:31:00Z'}])});
+ await view.open(session);const html=view.render();
+ assert.match(html,/transcript-message is-user/);assert.match(html,/transcript-message is-assistant/);
+ assert.equal((html.match(/class="transcript-avatar"/g)||[]).length,2);
+ assert.equal((html.match(/aria-label="复制消息"/g)||[]).length,2);
+ assert.match(html,/11\/11/);assert.match(html,/&lt;img/);assert.doesNotMatch(html,/<img src=x/);
+ await view.handle({closest:()=>({dataset:{transcriptAction:'copy-message',messageId:'a'}})});
+ assert.deepEqual(copied,[raw]);assert.deepEqual(notices,[['消息已复制']]);
+});
+
+test('clipboard failures stay visible without changing the conversation',async()=>{
+ const notices=[];const view=createSessionTranscriptView({esc,icon:()=>'',toast:(...args)=>notices.push(args),copyText:async()=>{throw Error('denied');},api:async()=>result([{id:'a',kind:'message',role:'assistant',text:'Keep me'}])});
+ await view.open(session);await view.handle({closest:()=>({dataset:{transcriptAction:'copy-message',messageId:'a'}})});
+ assert.match(view.render(),/Keep me/);assert.equal(notices[0][1],true);
+});
