@@ -194,18 +194,6 @@ jobs:
           if ((Get-FileHash -LiteralPath $outsideSentinel -Algorithm SHA256).Hash -ne $outsideHash) { throw 'Uninstall followed a junction outside its installation' }
           if (Get-ItemProperty -LiteralPath $startup -Name MyGatewayGo -ErrorAction SilentlyContinue) { throw 'Uninstall left its autostart entry' }
           Write-Output 'Fresh installation, upgrade, complete uninstall and outside-directory protection verification passed.'
-      - name: Preserve Setup, program update and manifests
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: MyGateway-${{ env.RELEASE_TAG }}-windows-x64-setup
-          path: |
-            release/My-Gateway-Setup-*-win-x64.exe
-            release/My-Gateway-Update-*-win-x64.zip
-            release/latest.json
-            release/SHA256SUMS.txt
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
