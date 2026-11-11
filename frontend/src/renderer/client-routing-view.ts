@@ -7,7 +7,7 @@ import {availableModelsFor, routeId, routesFor} from '../core/routing.ts';
 export function createClientRoutingView({getState, esc, icon}) {
  const selects = createHistorySelects();
  const drafts = new Map(), views = new Map(), scrolls = new Map();
- let focus = null, activeElement = null, contentScroll = 0;
+ let focus = null, activeElement = null, contentScroll = 0, restoreFrame = null;
  const get = client => {
   if (!drafts.has(client)) {
    const value = structuredClone(getState().clients[client]);
@@ -73,7 +73,19 @@ export function createClientRoutingView({getState, esc, icon}) {
   if (input?.dataset.clientRoutingSearch) focus = {client: input.dataset.clientRoutingSearch, start: input.selectionStart, end: input.selectionEnd};
   for (const element of queryAll('[data-client-routing-scroll]')) scrolls.set(element.dataset.clientRoutingScroll, element.scrollTop);
  }
+ function cancelRestore() {
+  if (restoreFrame !== null) cancelAnimationFrame(restoreFrame);
+  restoreFrame = null;
+ }
+ function scrollToTop() {
+  cancelRestore();
+  contentScroll = 0;
+  focus = null;
+  activeElement = null;
+  query('#content')?.scrollTo({top: 0, left: 0, behavior: 'instant'});
+ }
  function restore() {
+  cancelRestore();
   if (document.body.dataset.page !== 'clients') return;
   selects.restore(query('#content'), 'client-routing');
   for (const element of queryAll('[data-client-routing-scroll]')) element.scrollTop = scrolls.get(element.dataset.clientRoutingScroll) || 0;
@@ -86,6 +98,8 @@ export function createClientRoutingView({getState, esc, icon}) {
   const content = query('#content');
   if (content) content.scrollTop = contentScroll;
   const restoreScroll = () => {
+   restoreFrame = null;
+   if (document.body.dataset.page !== 'clients') return;
    for (const element of queryAll('[data-client-routing-scroll]')) element.scrollTop = scrolls.get(element.dataset.clientRoutingScroll) || 0;
    if (content) content.scrollTop = contentScroll;
    if (activeElement) {
@@ -93,7 +107,7 @@ export function createClientRoutingView({getState, esc, icon}) {
     (checkbox as HTMLElement)?.focus?.({preventScroll:true});
    }
   };
-  requestAnimationFrame(restoreScroll);
+  restoreFrame = requestAnimationFrame(restoreScroll);
  }
  function change(target) {
   const client = target.dataset.client;
@@ -198,5 +212,5 @@ export function createClientRoutingView({getState, esc, icon}) {
   if (!rows.some(row => row.id === value.defaultModel)) value.defaultModel = rows[0]?.id || '';
   return {client, ...value};
  }
- return {render, change, input, handle, mode, capture, restore, payload, discard: client => drafts.delete(client), reset: () => drafts.clear()};
+ return {render, change, input, handle, mode, capture, restore, scrollToTop, payload, discard: client => drafts.delete(client), reset: () => drafts.clear()};
 }

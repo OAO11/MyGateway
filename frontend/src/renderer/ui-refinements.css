@@ -254,7 +254,9 @@ body[data-page='global-logs'] .global-log-table .log-col-tokens { width:11%; }
 body[data-page='global-logs'] .global-log-table .log-col-timing { width:13%; }
 body[data-page='global-logs'] .global-log-table .log-col-result { width:21%; }
 body[data-page='global-logs'] .global-log-table .log-col-actions { width:66px; }
-body[data-page='global-logs'] .global-log-table thead th { height:43px; padding:11px 9px; font-weight:600; color:#536e9c; }
+body[data-page='global-logs'] .global-log-table thead th { height:43px; padding:11px 9px; font-weight:600; color:#536e9c; text-align:left; }
+body[data-page='global-logs'] .global-log-table thead th:nth-child(6) { text-align:right; }
+body[data-page='global-logs'] .global-log-table thead th:last-child { text-align:center; }
 body[data-page='global-logs'] .global-log-table tbody td { height:70px; padding:12px 9px; vertical-align:middle; font-size:12px; }
 body[data-page='global-logs'] .global-log-table small { margin-top:5px; line-height:1.4; font-size:11px; }
 body[data-page='global-logs'] .global-log-table tbody tr.has-error { background:#fbf5fa80; }
@@ -263,7 +265,7 @@ body[data-page='global-logs'] .global-log-table .log-state { display:inline-flex
 body[data-page='global-logs'] .log-source-cell strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; font-weight:500; }
 body[data-page='global-logs'] .log-source-cell .usage-client-name { display:flex; align-items:center; gap:5px; }
 body[data-page='global-logs'] .log-source-cell .cli-icon { width:14px; height:14px; }
-body[data-page='global-logs'] .log-model-badge { display:inline-block; vertical-align:middle; max-width:100%; padding:3px 7px; border:1px solid #dfe7f8; border-radius:8px; background:#f5f8ff; color:#3f5c88; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; font-weight:500; }
+body[data-page='global-logs'] .log-model-badge { display:inline-block; vertical-align:middle; max-width:100%; padding:0 7px; border:1px solid #dfe7f8; border-radius:8px; background:#f5f8ff; color:#3f5c88; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; font-weight:500; }
 body[data-page='global-logs'] .log-stream-kind { color:#7f91af; font-size:12px; }
 body[data-page='global-logs'] .log-stream-kind.is-stream { color:#3185ca; }
 body[data-page='global-logs'] .log-duration-pair { border-left:3px solid #8fa5c5; padding-left:8px; display:flex; flex-direction:column; gap:4px; color:#8293b0; font-size:11px; white-space:nowrap; }
@@ -304,3 +306,5 @@ body[data-page='global-logs'] .global-log-selection .danger { margin-left:auto; 
 .usage-chart-svg g:focus .usage-chart-hit { fill:#e9f0ff80; }
 
 body[data-page='usage'] .usage-chart-svg .usage-chart-hit,body[data-page='usage'] .usage-chart-svg .usage-chart-hit:hover { fill:transparent; }
+
+body[data-page='global-logs'] .log-model-cell .log-effort { text-align:left; padding:0 8px; border:0; }

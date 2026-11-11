@@ -182,7 +182,7 @@ document.addEventListener('click',e=>{const b=eventElement(e)?.closest<HTMLButto
  case 'delete':case 'delete-providers':{b.disabled=true;try{const batch=b.dataset.action==='delete-providers',r=await api(batch?'deleteProviders':'deleteProvider',batch?providersView.selection():b.dataset.id);if(!r.cancelled){clientRouting.reset();await refresh();toast((batch?'已删除 '+r.count+' 个供应商':'供应商已删除')+'，请在客户端页同步受影响的配置');}}finally{if(b.isConnected)b.disabled=false;}}break;
  case 'mode':clientRouting.mode(b.dataset.client,b.dataset.mode);render();break;
  case 'discard-routing':clientRouting.discard(b.dataset.client);render();break;
- case 'save-routing':{b.disabled=true;try{await saveClientRouting(b.dataset.client,{api,routing:clientRouting,applications:clientApplications,refresh,showResult:showAutoSync,scrollToTop:()=>{if(page==='clients'){const content=$('#content');content.scrollTo({top:0,left:0,behavior:'instant'});window.scrollTo({top:0,left:0,behavior:'instant'});}}});}finally{if(b.isConnected)b.disabled=false;}break;}
+ case 'save-routing':{b.disabled=true;try{await saveClientRouting(b.dataset.client,{api,routing:clientRouting,applications:clientApplications,refresh,showResult:showAutoSync,scrollToTop:()=>{if(page==='clients')clientRouting.scrollToTop();}});}finally{if(b.isConnected)b.disabled=false;}break;}
  case 'sync':await doSync(b.dataset.client);break;
  case 'restore':await restore(b.dataset.client);break;
  case 'toggle-client-config':clientApplications.toggle(b.dataset.client);break;

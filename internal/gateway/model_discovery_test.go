@@ -55,14 +55,34 @@ func TestModelDiscoveryRefreshesUpstreamAndPreservesConfiguration(t *testing.T) 
 		if !ok || added.Listed || added.Missing {
 			t.Fatalf("new upstream model missing or automatically selected: %+v", added)
 		}
-		if !found["manual-model"].Listed || !found["manual-model"].Missing {
-			t.Fatal("manually configured model was removed")
+		if _, ok := found["manual-model"]; ok {
+			t.Fatal("discovery retained a model absent from upstream")
 		}
-		if round == 2 && !found["new-1"].Missing {
-			t.Fatal("removed upstream model not marked missing")
+		if len(models) != 2 {
+			t.Fatalf("discovery must contain only the two current upstream models: %v", found)
 		}
 	}
 	if calls != 2 {
 		t.Fatalf("discovery reused an old list: %d requests", calls)
+	}
+}
+
+func TestModelDiscoveryEmptyUpstreamRemovesLocalCandidates(t *testing.T) {
+	models, err := MergeDiscovered([]Model{{ID: "local-only", Listed: true}}, []any{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(models) != 0 {
+		t.Fatalf("empty upstream retained local models: %+v", models)
+	}
+}
+
+func TestModelDiscoveryDeduplicatesOnlyCurrentUpstreamModels(t *testing.T) {
+	models, err := MergeDiscovered([]Model{{ID: "stale", Listed: true}}, []any{"present", M{"id": "present"}, M{"slug": "other"}, M{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(models) != 2 || models[0].ID != "present" || models[1].ID != "other" {
+		t.Fatalf("unexpected models: %+v", models)
 	}
 }

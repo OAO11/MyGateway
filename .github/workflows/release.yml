@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing version tag, for example v0.4.28'
+        description: 'Existing version tag, for example v0.4.29'
         required: true
         type: string
 
@@ -210,14 +210,12 @@ jobs:
           $notes = @(
             '## Changes',
             '',
-            '- Align the workbench request count with retained global logs, including restarts and deletions.',
-            '- Preserve native Codex client and session headers through direct and script forwarding while isolating provider credentials; improve upstream authentication and network diagnostics.',
-            '- Refresh Codex model catalogs through the live endpoint and invalidate only gateway-owned caches when applying changes. Existing static-catalog configurations need one client restart.',
-            '- Restore original managed client configuration when stopping the gateway and reapply it when starting; scroll to the top after saving client configuration.',
-            '- Read reported token totals and cache variants, request Chat Completions stream usage, and stop local duration measurement at the terminal event.',
-            '- Verify running official Codex CLI 0.167.1 can refresh provider/model additions and removals without restarting.',
+            '- Keep the client page at the top after saving successfully by cancelling deferred restoration of its previous scroll position.',
+            '- Show only models returned by the latest successful upstream discovery, preserving selections and manual parameters for matching models; retain the local list on discovery failure.',
+            '- Align global log headings with their rows and align reasoning effort labels with model names.',
+            '- Document how to distinguish local gateway authentication errors from upstream INVALID_API_KEY responses.',
             '',
-            'From v0.4.18 or later, use Settings > Application updates to download the small program ZIP and restart into v0.4.28. Providers, custom scripts, usage statistics, logs, databases and encryption keys are preserved.',
+            'From v0.4.18 or later, use Settings > Application updates to download the small program ZIP and restart into v0.4.29. Providers, custom scripts, usage statistics, logs, databases and encryption keys are preserved.',
             '',
             'For v0.4.17 or earlier, install the full Setup into the original directory once. Do not uninstall first. Release assets include Setup, the program update ZIP, latest.json and SHA256SUMS.txt.'
           )

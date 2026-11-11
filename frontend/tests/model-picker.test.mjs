@@ -66,9 +66,18 @@ test('switching provider invalidates pending results and errors',async()=>{
  }
 });
 
-test('models missing upstream are identified without deleting configured models',async()=>{
- const f=fixture(async()=>({models:[{...model('existing',true),missing:true},model('new')],lastDiscovery:'now'}));await f.editor.openPicker();
- assert.match(f.element('#picker-models').innerHTML,/上游未返回/);assert.equal(f.draft.models[0].listed,true);
+test('successful discovery replaces stale selections with only current upstream candidates',async()=>{
+ const f=fixture(async()=>({models:[model('new')],lastDiscovery:'now'}));await f.editor.openPicker();
+ assert.deepEqual(f.draft.models.map(m=>m.id),['new']);
+ assert.doesNotMatch(f.element('#picker-models').innerHTML,/existing|上游未返回|本地保留/);
+ assert.equal(f.element('#picker-summary').textContent,'已选 0 / 共 1');
+ f.element('#picker-cancel').onclick();assert.deepEqual(f.draft.models.map(m=>m.id),['new']);
+});
+
+test('successful empty discovery clears the picker and its selected count',async()=>{
+ const f=fixture(async()=>({models:[],lastDiscovery:'now'}));await f.editor.openPicker();
+ assert.deepEqual(f.draft.models,[]);assert.equal(f.element('#picker-summary').textContent,'已选 0 / 共 0');
+ assert.doesNotMatch(f.element('#picker-models').innerHTML,/existing/);
 });
 
 

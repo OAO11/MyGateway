@@ -553,12 +553,6 @@ func MergeDiscovered(old []Model, items []any) ([]Model, error) {
 		}
 		result = append(result, m)
 	}
-	for _, m := range old {
-		if !seen[m.ID] {
-			m.Missing = true
-			result = append(result, m)
-		}
-	}
 	return result, nil
 }
 func CodexCatalog(state State) M {

@@ -64,7 +64,7 @@ export function createModelEditor({getDraft,getState=()=>null,readDraft,api,toas
   $('#picker-sync-status').hidden=!fetching;$('#picker-sync-status').textContent=fetching?'正在同步上游模型列表…':'';
   $('#picker-models').innerHTML=rows.length?rows.map(({m,i})=>{
    const meta=metadata(m),sources=limitSources(m),known=m.context1m||meta||['manual','upstream'].includes(sources.contextWindow);
-   const parts=[...(m.missing?['上游未返回（本地保留）']:[]),known?formatTokens(effectiveLimits(m).contextWindow):'上下文待确认',...(m.reasoningLevels.length||meta?.reasoning?['推理']:[]),...(m.inputModalities.includes('image')?['图片']:[])];
+   const parts=[known?formatTokens(effectiveLimits(m).contextWindow):'上下文待确认',...(m.reasoningLevels.length||meta?.reasoning?['推理']:[]),...(m.inputModalities.includes('image')?['图片']:[])];
    return `<label class="picker-model-row"><input type="checkbox" data-picker-model="${i}" ${fetching?'disabled':''} ${m.listed!==false?'checked':''}><span class="picker-model-name" title="${esc(m.id)}">${esc(m.id)}</span><span class="picker-model-caps" title="${esc(limitSourceInfo(m,'contextWindow').title)}">${parts.join(' · ')}</span><span class="picker-model-vendor">${esc(meta?.vendor||'未知')}</span></label>`;
   }).join(''):'<div class="picker-empty">没有匹配的模型</div>';
  }
