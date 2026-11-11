@@ -13,12 +13,11 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
 type ScriptRouter interface {
-	Target(context.Context, Provider, string, string) (string, http.Header, func(), error)
+	Target(context.Context, Provider, string, string, http.Header) (string, http.Header, func(), error)
 	Bound(string) bool
 }
 type Gateway struct {
@@ -35,7 +34,6 @@ type Gateway struct {
 	client    *http.Client
 	Scripts   ScriptRouter
 	OnChange  func()
-	Count     atomic.Int64
 }
 
 func NewGateway(store *Store, usage *UsageDB) *Gateway {
@@ -152,17 +150,21 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	g.mu.Unlock()
 	defer g.inflight.Done()
 	state := g.store.Snapshot()
-	if req.Header.Get("Origin") != "" {
-		failHTTP(w, 403, "不允许浏览器跨源访问网关")
-		return
-	}
-	token := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
-	if token == "" {
-		token = req.Header.Get("x-api-key")
-	}
-	if subtle.ConstantTimeCompare([]byte(token), []byte(state.GatewayToken)) != 1 {
-		failHTTP(w, 401, "本地网关凭据无效")
-		return
+
+	authorized := func() bool {
+		if req.Header.Get("Origin") != "" {
+			failHTTP(w, 403, "不允许浏览器跨源访问网关")
+			return false
+		}
+		token := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
+		if token == "" {
+			token = req.Header.Get("x-api-key")
+		}
+		if subtle.ConstantTimeCompare([]byte(token), []byte(state.GatewayToken)) != 1 {
+			failHTTP(w, 401, "本地网关凭据无效")
+			return false
+		}
+		return true
 	}
 	parts := strings.Split(strings.Trim(req.URL.Path, "/"), "/")
 	if len(parts) < 3 || !slices.Contains(RoutingClients, parts[0]) {
@@ -184,12 +186,18 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	}
 	endpoint := strings.Join(parts[v1+1:], "/")
 	if req.Method == "GET" && endpoint == "models" {
+		if !authorized() {
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
 		if client == "codex" {
 			catalog := CodexCatalog(state)
 			if e := ValidateCatalog(catalog); e != nil {
 				failHTTP(w, 400, e.Error())
 				return
 			}
+			encoded, _ := json.Marshal(catalog)
+			w.Header().Set("ETag", `"my-gateway-`+digest(encoded)+`"`)
 			writeJSON(w, 200, catalog)
 			return
 		}
@@ -222,7 +230,12 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		for k, v := range parser.Finish(ms) {
 			row[k] = v
 		}
-		row["durationMs"] = ms
+		if row["durationMs"] == nil {
+			row["durationMs"] = ms
+		}
+		if parser.SSE {
+			row["streaming"] = 1
+		}
 		if row["outcome"] == "success" {
 			if parser.StreamError {
 				row["outcome"] = "stream_error"
@@ -235,16 +248,32 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			if parser.ErrorMessage != "" {
 				msg = parser.ErrorMessage
 			}
+			if row["outcome"] == "http_error" {
+				if row["upstreamStatus"] == 401 {
+					msg += "；供应商拒绝了 API Key，请检查此供应商的 Key、鉴权方式和地址"
+				}
+				if row["upstreamStatus"] == 403 {
+					msg += "；供应商拒绝访问，请检查账号权限或客户端限制"
+				}
+			}
 			row["errorMessage"] = nilIfEmpty(SanitizeError(msg, secrets...))
 		}
 		if endpoint != "messages/count_tokens" {
-			g.Count.Add(1)
 			_ = g.usage.Record(row)
 			if g.OnChange != nil {
 				g.OnChange()
 			}
 		}
 	}()
+	if !authorized() {
+		row["status"] = 401
+		row["errorMessage"] = "本地网关凭据无效，请重新应用客户端配置"
+		if req.Header.Get("Origin") != "" {
+			row["status"] = 403
+			row["errorMessage"] = "不允许浏览器跨源访问网关"
+		}
+		return
+	}
 	reject := func(status int, msg string) {
 		row["status"] = status
 		row["errorMessage"] = msg
@@ -280,6 +309,11 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	body["model"] = route.Model.RequestModel
+	if protocol == "chat" && body["stream"] == true {
+		options := object(body["stream_options"])
+		options["include_usage"] = true
+		body["stream_options"] = options
+	}
 	payload, _ := json.Marshal(body)
 	target := UpstreamURL(p.BaseURL, endpoint)
 	if req.URL.RawQuery != "" {
@@ -298,7 +332,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	headers := AuthHeaders(p, key)
 	if scripted {
 		var release func()
-		target, headers, release, e = g.Scripts.Target(req.Context(), p, endpoint, req.URL.RawQuery)
+		target, headers, release, e = g.Scripts.Target(req.Context(), p, endpoint, req.URL.RawQuery, req.Header)
 		if e != nil {
 			reject(503, e.Error())
 			return
@@ -314,12 +348,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	}
 	out.Header = headers
 	out.Header.Set("Content-Type", "application/json")
-	out.Header.Set("Accept", req.Header.Get("Accept"))
-	for _, k := range []string{"anthropic-version", "anthropic-beta", "openai-beta"} {
-		if v := req.Header.Get(k); v != "" {
-			out.Header.Set(k, v)
-		}
-	}
+	forwardClientHeaders(out.Header, req.Header)
 	if protocol == "messages" && out.Header.Get("anthropic-version") == "" {
 		out.Header.Set("anthropic-version", "2023-06-01")
 	}
@@ -329,7 +358,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		if req.Context().Err() != nil {
 			row["outcome"] = "cancelled"
 		}
-		reject(502, "上游连接失败或请求已取消；未切换供应商")
+		reject(502, "上游连接失败："+SanitizeError(e.Error(), secrets...))
 		return
 	}
 	defer res.Body.Close()
@@ -351,9 +380,10 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		row["outcome"] = "http_error"
 	}
 	parser = NewParser(protocol, res.Header.Get("Content-Type"), secrets...)
+	streaming := parser.SSE || body["stream"] == true
 	observer := observeResponse(parser, res.Header.Get("Content-Encoding"), started)
 	defer observer.Close()
-	if parser.SSE {
+	if streaming {
 		row["streaming"] = 1
 	}
 	for _, k := range []string{"Content-Type", "Content-Encoding", "Cache-Control", "Retry-After", "X-Request-ID", "Request-ID"} {
@@ -376,7 +406,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 				row["outcome"] = "cancelled"
 				return
 			}
-			if parser.SSE {
+			if streaming {
 				_ = rc.Flush()
 			}
 		}

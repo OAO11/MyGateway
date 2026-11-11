@@ -19,6 +19,7 @@ import (
 
 type scriptGrant struct {
 	endpoint, query       string
+	clientHeaders         http.Header
 	attempts, maxAttempts int
 	ctx                   context.Context
 	cancel                context.CancelFunc
@@ -465,7 +466,7 @@ func (r *ScriptRuntime) Restart(id string) error {
 	_, e = r.startLocked(script, p)
 	return e
 }
-func (r *ScriptRuntime) Target(ctx context.Context, p Provider, endpoint, query string) (string, http.Header, func(), error) {
+func (r *ScriptRuntime) Target(ctx context.Context, p Provider, endpoint, query string, incoming http.Header) (string, http.Header, func(), error) {
 	script, e := r.registry.Binding(p.ID)
 	if e != nil {
 		return "", nil, nil, e
@@ -485,7 +486,9 @@ func (r *ScriptRuntime) Target(ctx context.Context, p Provider, endpoint, query 
 	if endpoint == "responses" {
 		attempts = script.MaxRetries + 1
 	}
-	grant := &scriptGrant{endpoint: endpoint, query: query, maxAttempts: attempts, ctx: grantCtx, cancel: cancel}
+	clientHeaders := http.Header{}
+	forwardClientHeaders(clientHeaders, incoming)
+	grant := &scriptGrant{clientHeaders: clientHeaders, endpoint: endpoint, query: query, maxAttempts: attempts, ctx: grantCtx, cancel: cancel}
 	var once sync.Once
 	release := func() {
 		once.Do(func() {
@@ -548,15 +551,13 @@ func (r *ScriptRuntime) bridge(i *scriptInstance, w http.ResponseWriter, req *ht
 	}
 	out.Header = AuthHeaders(i.provider, key)
 	out.Header.Set("Content-Type", "application/json")
-	for _, h := range []string{"Accept", "Anthropic-Version", "Anthropic-Beta", "OpenAI-Beta"} {
-		if v := req.Header.Get(h); v != "" {
-			out.Header.Set(h, v)
-		}
-	}
+	forwardClientHeaders(out.Header, req.Header)
+	// Restore the real caller metadata even if the script rebuilds its headers.
+	forwardClientHeaders(out.Header, grant.clientHeaders)
 	out.ContentLength = req.ContentLength
 	res, e := r.HTTP.Do(out)
 	if e != nil {
-		failHTTP(w, 502, "脚本上游连接失败")
+		failHTTP(w, 502, "脚本上游连接失败："+SanitizeError(e.Error(), key, ticket))
 		return
 	}
 	defer res.Body.Close()

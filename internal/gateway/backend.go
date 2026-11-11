@@ -145,6 +145,11 @@ func OpenBackend(parent context.Context, options BackendOptions) (result *Backen
 		go func() {
 			defer b.tasks.Done()
 			b.Clients.Refresh(ctx)
+			b.mutations.Lock()
+			if b.Gateway.Running() {
+				b.resumeGatewayClients(ctx)
+			}
+			b.mutations.Unlock()
 			b.Clients.Check(ctx)
 			ticker := time.NewTicker(4 * time.Hour)
 			defer ticker.Stop()
@@ -238,7 +243,8 @@ func (b *Backend) Snapshot() (M, error) {
 	m["paths"] = b.Syncer.Paths
 	m["backups"] = backups
 	m["sessionStatus"] = sessionStatus
-	m["runtime"] = M{"running": b.Gateway.Running(), "lastError": lastError, "port": m["port"], "startupReadyMs": b.readyMS, "tray": true, "encryption": "AES-256-GCM", "dataDir": dataDir, "autoSync": auto, "usage": b.Usage.Status(), "requestCount": b.Gateway.Count.Load(), "scripts": M{"instances": instances, "paused": paused, "logs": b.Logs.Status()}, "storage": M{"mode": "wails", "scriptDir": b.Registry.ScriptDir, "profileDir": filepath.Join(dataDir, "profile"), "sessionDir": filepath.Join(dataDir, "profile"), "tempDir": filepath.Join(dataDir, "temp"), "logsDir": filepath.Join(dataDir, "usage", "chunks"), "crashesDir": filepath.Join(dataDir, "logs"), "migration": migration}}
+	usageStatus := b.Usage.Status()
+	m["runtime"] = M{"running": b.Gateway.Running(), "lastError": lastError, "port": m["port"], "startupReadyMs": b.readyMS, "tray": true, "encryption": "AES-256-GCM", "dataDir": dataDir, "autoSync": auto, "usage": usageStatus, "requestCount": usageStatus["totalRequests"], "scripts": M{"instances": instances, "paused": paused, "logs": b.Logs.Status()}, "storage": M{"mode": "wails", "scriptDir": b.Registry.ScriptDir, "profileDir": filepath.Join(dataDir, "profile"), "sessionDir": filepath.Join(dataDir, "profile"), "tempDir": filepath.Join(dataDir, "temp"), "logsDir": filepath.Join(dataDir, "usage", "chunks"), "crashesDir": filepath.Join(dataDir, "logs"), "migration": migration}}
 	return m, nil
 }
 func (b *Backend) confirm(ctx context.Context, view M, execute func(any) (any, error)) (any, error) {
@@ -485,24 +491,7 @@ func (b *Backend) Invoke(ctx context.Context, method string, payload any) (any, 
 	case "restore":
 		return b.syncClient(ctx, str(payload), true)
 	case "toggleGateway":
-		var e error
-		if b.Gateway.Running() {
-			e = b.Gateway.Stop()
-		} else {
-			e = b.Gateway.Start(b.Store.Snapshot().Port)
-		}
-		if e != nil {
-			return nil, e
-		}
-		e = b.Scripts.Reconcile(b.Gateway.Running())
-		b.mu.Lock()
-		b.lastError = ""
-		if e != nil {
-			b.lastError = e.Error()
-		}
-		b.mu.Unlock()
-		b.emit()
-		return M{"running": b.Gateway.Running()}, nil
+		return b.toggleGateway(ctx)
 	case "setAutostart":
 		value, ok := payload.(bool)
 		if !ok {

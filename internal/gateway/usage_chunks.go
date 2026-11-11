@@ -357,7 +357,11 @@ func (u *UsageDB) Status() M {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	last, _ := u.lastError.Load().(string)
-	return M{"error": last, "failedWrites": u.failed.Load(), "savedThisRun": u.saved.Load(), "pending": 0, "storage": "sqlite-chunks", "chunks": len(u.chunks), "chunkMaxBytes": u.maxBytes, "chunkMaxRows": u.maxRows}
+	var retained int64
+	for _, c := range u.chunks {
+		retained += c.Rows
+	}
+	return M{"totalRequests": retained, "error": last, "failedWrites": u.failed.Load(), "savedThisRun": u.saved.Load(), "pending": 0, "storage": "sqlite-chunks", "chunks": len(u.chunks), "chunkMaxBytes": u.maxBytes, "chunkMaxRows": u.maxRows}
 }
 func (u *UsageDB) Close() error {
 	u.mu.Lock()

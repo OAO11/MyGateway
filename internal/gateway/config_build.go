@@ -119,7 +119,8 @@ func BuildClientConfig(client string, state State, paths ClientPaths, current ma
 	case "codex":
 		c["model_provider"] = "my_gateway"
 		c["model"] = selected.ID
-		c["model_catalog_json"] = paths["codexCatalog"]
+		// A startup-only catalog overrides live discovery in Codex.
+		delete(c, "model_catalog_json")
 		for _, k := range []string{"model_context_window", "model_auto_compact_token_limit", "model_auto_compact_token_limit_scope", "model_supports_reasoning_summaries", "model_reasoning_effort", "model_reasoning_summary", "model_verbosity"} {
 			delete(c, k)
 		}

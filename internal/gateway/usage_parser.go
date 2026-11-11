@@ -18,13 +18,16 @@ type UsageParser struct {
 	size                       int
 	discard, lineOverflow      bool
 	values                     M
+	invalid                    map[string]bool
 	FirstToken                 any
+	TerminalMs                 any
+	detected                   bool
 	Note, ErrorMessage         string
 	secrets                    []string
 }
 
 func NewParser(protocol, contentType string, secrets ...string) *UsageParser {
-	return &UsageParser{protocol: protocol, SSE: strings.Contains(strings.ToLower(contentType), "text/event-stream"), values: M{}, secrets: secrets}
+	return &UsageParser{protocol: protocol, SSE: strings.Contains(strings.ToLower(contentType), "text/event-stream"), values: M{}, invalid: map[string]bool{}, secrets: secrets}
 }
 
 const captureLimit = 4 * 1024 * 1024
@@ -36,15 +39,32 @@ func (p *UsageParser) numeric(key string, v any) {
 	n, ok := v.(float64)
 	if !ok || n < 0 || n > 1e12 || math.Trunc(n) != n {
 		p.Note = "invalid_usage"
+		p.invalid[key] = true
+		delete(p.values, key)
 		return
 	}
+	delete(p.invalid, key)
 	p.values[key] = n
 }
 func (p *UsageParser) usage(raw any) {
 	u := object(raw)
+	p.numeric("total", u["total_tokens"])
 	if p.protocol == "messages" {
 		for k, f := range map[string]string{"baseInput": "input_tokens", "output": "output_tokens", "read": "cache_read_input_tokens", "write": "cache_creation_input_tokens"} {
 			p.numeric(k, u[f])
+		}
+		if u["cache_creation_input_tokens"] == nil {
+			creation := object(u["cache_creation"])
+			if creation["ephemeral_5m_input_tokens"] != nil || creation["ephemeral_1h_input_tokens"] != nil {
+				p.numeric("write5m", creation["ephemeral_5m_input_tokens"])
+				p.numeric("write1h", creation["ephemeral_1h_input_tokens"])
+				if p.invalid["write5m"] || p.invalid["write1h"] {
+					p.invalid["write"] = true
+					delete(p.values, "write")
+				} else {
+					p.numeric("write", num(p.values["write5m"])+num(p.values["write1h"]))
+				}
+			}
 		}
 		return
 	}
@@ -55,8 +75,18 @@ func (p *UsageParser) usage(raw any) {
 	p.numeric("input", u[input])
 	p.numeric("output", u[output])
 	d := object(u[detail])
-	p.numeric("read", d["cached_tokens"])
-	p.numeric("write", d["cache_write_tokens"])
+	if d["cached_tokens"] != nil {
+		p.numeric("read", d["cached_tokens"])
+	} else if u["cache_read_input_tokens"] != nil {
+		p.numeric("read", u["cache_read_input_tokens"])
+	} else {
+		p.numeric("read", u["prompt_cache_hit_tokens"])
+	}
+	if d["cache_write_tokens"] != nil {
+		p.numeric("write", d["cache_write_tokens"])
+	} else {
+		p.numeric("write", u["cache_creation_input_tokens"])
+	}
 	p.numeric("reasoning", object(u[outDetail])["reasoning_tokens"])
 }
 func (p *UsageParser) content(ms float64) {
@@ -74,8 +104,14 @@ func (p *UsageParser) payload(m M, ms float64) {
 		p.StreamError = true
 		p.ErrorMessage = errorText(m)
 	}
+	if m["code"] != nil && str(m["message"]) != "" {
+		p.ErrorMessage = str(m["message"])
+	}
 	if slices.Contains([]string{"message_stop", "response.completed", "response.failed", "response.incomplete"}, kind) {
 		p.Terminal = true
+		if p.TerminalMs == nil {
+			p.TerminalMs = ms
+		}
 	}
 	switch p.protocol {
 	case "responses":
@@ -149,6 +185,9 @@ func SanitizeError(s string, secrets ...string) string {
 func (p *UsageParser) parse(data string, ms float64) {
 	if strings.TrimSpace(data) == "[DONE]" {
 		p.Terminal = true
+		if p.TerminalMs == nil {
+			p.TerminalMs = ms
+		}
 		return
 	}
 	m := M{}
@@ -189,6 +228,22 @@ func (p *UsageParser) line(line string, ms float64) {
 	}
 }
 func (p *UsageParser) Push(chunk []byte, ms float64) {
+	if !p.SSE && !p.detected {
+		p.buffer = append(p.buffer, chunk...)
+		prefix := bytes.TrimLeft(bytes.TrimPrefix(p.buffer, []byte{0xef, 0xbb, 0xbf}), " \t\r\n")
+		if len(prefix) == 0 {
+			p.buffer = nil
+			return
+		}
+		if prefix[0] == ':' || bytes.HasPrefix(prefix, []byte("data:")) || bytes.HasPrefix(prefix, []byte("event:")) {
+			p.SSE = true
+		} else if len(prefix) < 6 && prefix[0] != '{' && prefix[0] != '[' {
+			return
+		}
+		p.detected = true
+		chunk = prefix
+		p.buffer = nil
+	}
 	if !p.SSE {
 		if p.discard {
 			return
@@ -250,8 +305,10 @@ func (p *UsageParser) Finish(ms float64) M {
 	input, output, read, write := v["input"], v["output"], v["read"], v["write"]
 	var added any
 	if p.protocol == "messages" {
-		input = sumKnown(v["baseInput"], read, write)
-		added = sumKnown(v["baseInput"], write)
+		if v["baseInput"] != nil && !p.invalid["read"] && !p.invalid["write"] {
+			input = num(v["baseInput"]) + num(read) + num(write)
+			added = num(v["baseInput"]) + num(write)
+		}
 	} else if input != nil && read != nil {
 		if num(read) <= num(input) {
 			added = num(input) - num(read)
@@ -259,7 +316,10 @@ func (p *UsageParser) Finish(ms float64) M {
 			p.Note = "invalid_usage"
 		}
 	}
-	total := sumKnown(input, output)
+	total := v["total"]
+	if total == nil {
+		total = sumKnown(input, output)
+	}
 	state := "missing"
 	if total != nil {
 		state = "complete"
@@ -275,7 +335,7 @@ func (p *UsageParser) Finish(ms float64) M {
 			p.Note = "incomplete_stream"
 		}
 	}
-	return M{"inputTokens": input, "newInputTokens": added, "outputTokens": output, "cacheReadTokens": read, "cacheWriteTokens": write, "reasoningTokens": v["reasoning"], "totalTokens": total, "firstTokenMs": p.FirstToken, "usageState": state, "usageNote": nilIfEmpty(p.Note)}
+	return M{"durationMs": p.TerminalMs, "inputTokens": input, "newInputTokens": added, "outputTokens": output, "cacheReadTokens": read, "cacheWriteTokens": write, "reasoningTokens": v["reasoning"], "totalTokens": total, "firstTokenMs": p.FirstToken, "usageState": state, "usageNote": nilIfEmpty(p.Note)}
 }
 func nilIfEmpty(s string) any {
 	if s == "" {

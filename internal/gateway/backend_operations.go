@@ -107,6 +107,23 @@ func (b *Backend) syncClient(ctx context.Context, id string, restoring bool) (M,
 	if e != nil {
 		return nil, e
 	}
+	requiresRestart := id != "codex" || restoring
+	if id == "codex" && !restoring {
+		for _, file := range plan.Files {
+			if file.Key != "codex" {
+				continue
+			}
+			before, err := parseConfig(file.Before, "toml")
+			if err != nil {
+				return nil, err
+			}
+			after, err := parseConfig(file.Content, "toml")
+			if err != nil {
+				return nil, err
+			}
+			requiresRestart = before["model_provider"] != "my_gateway" || before["model_catalog_json"] != nil || !sameConfig(getField(before, []string{"model_providers", "my_gateway"}), getField(after, []string{"model_providers", "my_gateway"}), "json")
+		}
+	}
 	force := false
 	if len(plan.Conflicts) > 0 {
 		fields := []string{}
@@ -130,6 +147,12 @@ func (b *Backend) syncClient(ctx context.Context, id string, restoring bool) (M,
 	if e != nil {
 		return nil, e
 	}
+	if id == "codex" {
+		if e := b.Syncer.invalidateCodexCatalogCache(); e != nil {
+			return nil, e
+		}
+	}
+	result["requiresRestart"] = requiresRestart
 	e = b.Store.Update(func(s *State) error {
 		if restoring {
 			delete(s.SyncStatus, id)
@@ -145,6 +168,9 @@ func (b *Backend) syncClient(ctx context.Context, id string, restoring bool) (M,
 		result["message"] = "受管配置已恢复，保留其他修改；请重启客户端。"
 	} else {
 		result["message"] = "配置已合并同步，保留无关设置。请重新启动客户端。"
+		if id == "codex" && !requiresRestart {
+			result["message"] = "已同步在线模型目录；在 Codex 打开 /model 刷新并选择模型，无需重启。"
+		}
 	}
 	b.emit()
 	return result, nil
@@ -196,7 +222,7 @@ func (b *Backend) autoSync(ctx context.Context, ids []string) []M {
 				return nil
 			})
 		}
-		results = append(results, M{"client": id, "status": status, "error": message})
+		results = append(results, M{"client": id, "status": status, "error": message, "message": result["message"], "requiresRestart": result["requiresRestart"]})
 	}
 	return results
 }

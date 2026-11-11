@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing version tag, for example v0.4.27'
+        description: 'Existing version tag, for example v0.4.28'
         required: true
         type: string
 
@@ -210,13 +210,14 @@ jobs:
           $notes = @(
             '## Changes',
             '',
-            '- Collapse a client configuration panel after saving and synchronizing successfully; preserve the panel on errors or cancellation.',
-            '- Automatically check for new application releases every five minutes while running and show the update action in the persistent sidebar.',
-            '- Keep detected releases and download retries intact when background checks encounter temporary network failures.',
-            '- Display session messages as left/right chat bubbles with avatars, timestamps and individual copy actions, while keeping tool records collapsible.',
-            '- Verify upgrading from the currently published release, restart, rollback, cache cleanup and unchanged user data.',
+            '- Align the workbench request count with retained global logs, including restarts and deletions.',
+            '- Preserve native Codex client and session headers through direct and script forwarding while isolating provider credentials; improve upstream authentication and network diagnostics.',
+            '- Refresh Codex model catalogs through the live endpoint and invalidate only gateway-owned caches when applying changes. Existing static-catalog configurations need one client restart.',
+            '- Restore original managed client configuration when stopping the gateway and reapply it when starting; scroll to the top after saving client configuration.',
+            '- Read reported token totals and cache variants, request Chat Completions stream usage, and stop local duration measurement at the terminal event.',
+            '- Verify running official Codex CLI 0.167.1 can refresh provider/model additions and removals without restarting.',
             '',
-            'From v0.4.18 or later, use Settings > Application updates to download the small program ZIP and restart into v0.4.27. Providers, custom scripts, usage statistics, logs, databases and encryption keys are preserved.',
+            'From v0.4.18 or later, use Settings > Application updates to download the small program ZIP and restart into v0.4.28. Providers, custom scripts, usage statistics, logs, databases and encryption keys are preserved.',
             '',
             'For v0.4.17 or earlier, install the full Setup into the original directory once. Do not uninstall first. Release assets include Setup, the program update ZIP, latest.json and SHA256SUMS.txt.'
           )

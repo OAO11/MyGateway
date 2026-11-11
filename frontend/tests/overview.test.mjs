@@ -40,3 +40,8 @@ test('a configured optional client remains visible after it is no longer install
  assert.deepEqual(cards,['codex','claude','opencode','pi']);
  assert.equal(cards.includes('gemini'),false);
 });
+
+test('workbench total opens all retained logs instead of a previous filter',()=>{
+ const state=snapshot(['codex']);state.runtime.requestCount=123;
+ const html=overview(state);assert.match(html,/累计请求 123/);assert.match(html,/data-page="global-logs" data-log-scope="all"/);assert.doesNotMatch(html,/本次请求/);
+});
