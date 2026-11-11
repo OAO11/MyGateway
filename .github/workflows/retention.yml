@@ -1,0 +1,34 @@
+name: Repository Retention
+
+on:
+  workflow_run:
+    workflows: ['Validate', 'Windows Setup Release']
+    types: [completed]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repository-retention
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      # workflow_run can originate from a PR. Always execute trusted main code.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Keep the latest release, workflow records and build caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/github-retention.py --apply

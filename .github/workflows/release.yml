@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ inputs.tag || github.ref_name }}
+  group: windows-release
   cancel-in-progress: false
 
 jobs:
@@ -83,7 +83,7 @@ jobs:
             $path = Join-Path build/bin/runtime/webview2 $file.Path
             if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $file.SHA256) { throw "WebView2 payload differs: $($file.Path)" }
           }
-      - name: Verify program update from v0.4.24, restart and rollback
+      - name: Verify program update from the current release, restart and rollback
         timeout-minutes: 10
         env:
           GH_TOKEN: ${{ github.token }}
@@ -91,10 +91,16 @@ jobs:
         run: |
           $previous = Join-Path $env:RUNNER_TEMP 'previous-program-update'
           New-Item -ItemType Directory -Path $previous | Out-Null
-          gh release download v0.4.24 --pattern 'My-Gateway-Update-0.4.24-win-x64.zip' --pattern 'SHA256SUMS.txt' --dir $previous
+          $previousTag = gh api "repos/$env:GH_REPO/releases/latest" --jq '.tag_name'
+          if ($LASTEXITCODE -ne 0 -or $previousTag -notmatch '^v(\d+\.\d+\.\d+)$') { throw 'Could not resolve the current stable release for upgrade acceptance' }
+          $previousVersion = $Matches[1]
+          $version = (Get-Content frontend/package.json -Raw | ConvertFrom-Json).version
+          if ([version]$previousVersion -ge [version]$version) { throw 'Upgrade acceptance requires a release older than the version being built' }
+          $oldPackageName = "My-Gateway-Update-$previousVersion-win-x64.zip"
+          gh release download $previousTag --pattern $oldPackageName --pattern 'SHA256SUMS.txt' --dir $previous
           if ($LASTEXITCODE -ne 0) { throw 'Could not download the previous release for upgrade acceptance' }
-          $oldPackage = Join-Path $previous 'My-Gateway-Update-0.4.24-win-x64.zip'
-          $oldHash = ((Get-Content (Join-Path $previous 'SHA256SUMS.txt') | Where-Object { $_.EndsWith('  My-Gateway-Update-0.4.24-win-x64.zip') }) -split '  ')[0]
+          $oldPackage = Join-Path $previous $oldPackageName
+          $oldHash = ((Get-Content (Join-Path $previous 'SHA256SUMS.txt') | Where-Object { $_.EndsWith("  $oldPackageName") }) -split '  ')[0]
           if ((Get-FileHash -LiteralPath $oldPackage -Algorithm SHA256).Hash -ne $oldHash) { throw 'Previous update checksum differs' }
           Expand-Archive -LiteralPath $oldPackage -DestinationPath (Join-Path $previous 'payload')
           $env:MYGATEWAY_UPDATE_ACCEPTANCE_PREVIOUS_EXE = (Resolve-Path -LiteralPath (Join-Path $previous 'payload/MyGateway.exe')).Path

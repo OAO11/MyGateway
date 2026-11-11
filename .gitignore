@@ -17,3 +17,6 @@
 
 *.key
 *.migrated
+
+__pycache__/
+*.py[cod]
