@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing version tag, for example v0.4.32'
+        description: 'Existing version tag, for example v0.4.33'
         required: true
         type: string
 
@@ -210,11 +210,11 @@ jobs:
           $notes = @(
             '## Changes',
             '',
-            '- Save and synchronize Claude configuration while Codex is updating: client installation and update operations no longer hold the shared configuration lock, including batch updates.',
-            '- Fix session deletion for Windows extended-length Codex paths, live writer locks and shared transcripts. Confirmation now revalidates session identities and child-session scope while preserving new unrelated history entries.',
-            '- Report busy auxiliary indexes, logs and attachments separately so they do not block removal of the session. Exclusive transcript locks and changes to the authorized session scope still stop deletion.',
+            '- Remove deleted session rows immediately when single or batch deletion succeeds, without waiting for a full background scan after the confirmation dialog closes.',
+            '- Update the backend catalogue and frontend directory counts and pagination together, including related sessions. Older in-flight catalogue responses cannot restore deleted rows.',
+            '- Keep failed selections visible after partial deletion, preserve rows on cancellation or errors, and reconcile the catalogue in the background.',
             '',
-            'From v0.4.18 or later, use Settings > Application updates to download the small program ZIP and restart into v0.4.32. Providers, custom scripts, usage statistics, logs, databases and encryption keys are preserved.',
+            'From v0.4.18 or later, use Settings > Application updates to download the small program ZIP and restart into v0.4.33. Providers, custom scripts, usage statistics, logs, databases and encryption keys are preserved.',
             '',
             'For v0.4.17 or earlier, install the full Setup into the original directory once. Do not uninstall first. Release assets include Setup, the program update ZIP, latest.json and SHA256SUMS.txt.'
           )

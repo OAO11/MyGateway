@@ -982,24 +982,58 @@ func ExecuteSessionDeletion(ctx context.Context, paths SessionPaths, plan *Sessi
 			warnings = append(warnings, "数据库空闲页清理未完成："+filepath.Base(t.action.Path))
 		}
 	}
-	deleted := len(plan.Selected)
+	var remaining *SessionScan
 	if len(errorsList) > 0 {
-		deleted = 0
 		scan, err := ScanSessions(ctx, paths)
 		if err == nil {
-			for _, s := range plan.Selected {
-				found := false
-				for _, current := range scan.Sessions {
-					found = found || current.Key == s.Key
-				}
-				if !found {
-					deleted++
+			remaining = &scan
+		}
+	}
+	return sessionDeletionResult(plan, errorsList, warnings, remaining), nil
+}
+
+type SessionRemoval struct {
+	Client string `json:"client"`
+	ID     string `json:"id"`
+}
+
+// A successful plan includes related sessions, which may live in other directories.
+// After partial failure only selected, visible sessions can be confirmed by a complete scan.
+func sessionDeletionResult(plan *SessionDeletePlan, errorsList, warnings []string, remaining *SessionScan) M {
+	removed := []SessionRemoval{}
+	confirmed := map[SessionRemoval]bool{}
+	if len(errorsList) == 0 {
+		for _, group := range plan.Groups {
+			for _, id := range stringsOf(group["ids"]) {
+				identity := SessionRemoval{Client: str(group["client"]), ID: id}
+				if !confirmed[identity] {
+					removed = append(removed, identity)
+					confirmed[identity] = true
 				}
 			}
 		}
+	} else if remaining != nil && !remaining.Truncated && remaining.Error == "" && len(remaining.Warnings) == 0 {
+		present := map[SessionRemoval]bool{}
+		for _, row := range remaining.Sessions {
+			present[SessionRemoval{Client: row.Client, ID: row.ID}] = true
+		}
+		for _, row := range plan.Selected {
+			identity := SessionRemoval{Client: row.Client, ID: row.ID}
+			if !present[identity] && !confirmed[identity] {
+				removed = append(removed, identity)
+				confirmed[identity] = true
+			}
+		}
 	}
-	return M{"deleted": deleted, "partial": len(errorsList) > 0, "errors": errorsList, "warnings": warnings}, nil
+	deleted := 0
+	for _, row := range plan.Selected {
+		if confirmed[SessionRemoval{Client: row.Client, ID: row.ID}] {
+			deleted++
+		}
+	}
+	return M{"deleted": deleted, "removed": removed, "partial": len(errorsList) > 0, "errors": errorsList, "warnings": warnings}
 }
+
 func (s *SessionManager) Delete(ctx context.Context, plan *SessionDeletePlan, progress func(string)) (M, error) {
 	s.mu.Lock()
 	if s.data.Deleting || s.data.Loading {
@@ -1010,7 +1044,18 @@ func (s *SessionManager) Delete(ctx context.Context, plan *SessionDeletePlan, pr
 	s.mu.Unlock()
 	s.emit()
 	defer func() { s.mu.Lock(); s.data.Deleting = false; s.mu.Unlock(); s.Refresh() }()
-	return ExecuteSessionDeletion(ctx, s.Paths, plan, progress)
+	result, err := ExecuteSessionDeletion(ctx, s.Paths, plan, progress)
+	if err == nil {
+		removed := map[SessionRemoval]bool{}
+		for _, identity := range result["removed"].([]SessionRemoval) {
+			removed[identity] = true
+		}
+		s.mu.Lock()
+		s.data.Sessions = slices.DeleteFunc(s.data.Sessions, func(row Session) bool { return removed[SessionRemoval{Client: row.Client, ID: row.ID}] })
+		rebuildSessionGroups(&s.data)
+		s.mu.Unlock()
+	}
+	return result, err
 }
 func sessionScopeDirectories(chosen []Session, ids []string, records []sessionIdentity) []M {
 	selected := map[string]bool{}

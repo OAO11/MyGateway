@@ -1,4 +1,4 @@
-import type {SessionData} from "../contracts.ts";
+import type {SessionData,SessionDeletionResult} from "../contracts.ts";
 import {createHistorySelects} from './history-select.ts';
 import {createSessionTranscriptView} from './session-transcript-view.ts';
 import {clientIcon}from'./client-icons.ts';
@@ -23,6 +23,22 @@ export function createSessionsView({api,esc,icon,toast,onChange=()=>{}}){
   selects.restore(root,records.dataset.sessionViewKey);
  }
  async function refresh(){const request=++refreshRequest,next=await api('sessions');if(request!==refreshRequest)return;data=next.loading&&!next.scannedAt?{...data,loading:true,deleting:next.deleting,error:next.error}:next;if(group&&!data.loading&&!data.deleting&&!data.groups.some(g=>g.key===group)){group='';selectedKeys.clear();}const valid=new Set((data.sessions||[]).filter(s=>s.directoryKey===group).map(s=>s.key));selectedKeys=new Set([...selectedKeys].filter(key=>valid.has(key)));}
+ // Apply only identities confirmed by the backend; failed or cancelled rows stay visible.
+ function applyDeletion(result:SessionDeletionResult){
+  const removed=new Set((result.removed||[]).map(s=>JSON.stringify([s.client,s.id])));
+  const sessions=data.sessions.filter(s=>!removed.has(JSON.stringify([s.client,s.id])));
+  const groups=new Map<string,SessionData['groups'][number]>();let unknownCount=0;
+  for(const s of sessions){
+   if(!s.directoryKey){unknownCount++;continue;}
+   const g=groups.get(s.directoryKey);
+   if(g){g.count++;if(s.updatedAt>g.updatedAt)g.updatedAt=s.updatedAt;}
+   else groups.set(s.directoryKey,{key:s.directoryKey,directory:s.directory,count:1,updatedAt:s.updatedAt});
+  }
+  data={...data,sessions,groups:[...groups.values()].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)),unknownCount,deleting:false};
+  if(group&&!groups.has(group))group='';
+  const valid=new Set(sessions.filter(s=>s.directoryKey===group).map(s=>s.key));
+  selectedKeys=new Set([...selectedKeys].filter(key=>valid.has(key)));
+ }
  function render(notices=''){
   if(transcript.active())return transcript.render();
   const groups=data.groups||[],selected=groups.find(g=>g.key===group);
@@ -48,7 +64,26 @@ export function createSessionsView({api,esc,icon,toast,onChange=()=>{}}){
   switch(b.dataset.sessionAction){
    case 'view':{const session=data.sessions.find(s=>s.key===b.dataset.sessionKey&&s.directoryKey===group);if(session)await transcript.open(session);break;}
    case 'clear-selection':selectedKeys.clear();break;
-   case 'delete-one':case 'delete-selected':{const keys=b.dataset.sessionAction==='delete-one'?[b.dataset.sessionKey]:[...selectedKeys];pendingDeletion=true;refreshRequest++;try{const result=await api('deleteSessions',{keys,directoryKey:group});if(!result.cancelled){deletionNotice=result.partial?'删除未完整完成：'+result.errors.join('；'):result.warnings?.length?`已删除 ${result.deleted} 个会话记录，但清理尚未全部完成：`+result.warnings.join('；'):'';selectedKeys.clear();if(result.partial)toast('部分删除未完成：'+result.errors.join('；'),true);else if(result.warnings?.length)toast(`已删除 ${result.deleted} 个会话；${result.warnings.join('；')}`,true);else toast(`已永久删除 ${result.deleted} 个会话及其已识别关联记录`);}}finally{try{await refresh();}finally{pendingDeletion=false;}}break;}
+   case 'delete-one':case 'delete-selected':{
+    const keys=b.dataset.sessionAction==='delete-one'?[b.dataset.sessionKey]:[...selectedKeys];
+    pendingDeletion=true;refreshRequest++;
+    try{
+     const result:SessionDeletionResult=await api('deleteSessions',{keys,directoryKey:group});
+     if(!result.cancelled){
+      applyDeletion(result);
+      const errors=(result.errors||[]).join('；');
+      deletionNotice=result.partial?'删除未完整完成：'+errors:result.warnings?.length?`已删除 ${result.deleted} 个会话记录，但清理尚未全部完成：`+result.warnings.join('；'):'';
+      if(result.partial)toast('部分删除未完成：'+errors,true);
+      else if(result.warnings?.length)toast(`已删除 ${result.deleted} 个会话；${result.warnings.join('；')}`,true);
+      else toast(`已永久删除 ${result.deleted} 个会话及其已识别关联记录`);
+     }
+    }finally{
+     // Discard requests started before completion and paint before any reconciliation I/O.
+     refreshRequest++;pendingDeletion=false;onChange();
+     void refresh().then(()=>onChange()).catch(e=>toast(e.message,true));
+    }
+    break;
+   }
    case 'refresh':await api('refreshSessions');await refresh();break;
    case 'previous':page=Math.max(0,page-1);break;
    case 'next':page++;break;

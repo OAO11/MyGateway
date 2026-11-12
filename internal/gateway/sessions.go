@@ -512,6 +512,14 @@ func ScanSessions(ctx context.Context, paths SessionPaths) (SessionScan, error) 
 		}
 		result.Sources = append(result.Sources, M{"client": "opencode", "source": "JSON", "count": len(files)})
 	}
+	rebuildSessionGroups(&result)
+	return result, ctx.Err()
+}
+
+// Rebuild derived counts from the current catalogue, including after deletion.
+func rebuildSessionGroups(result *SessionScan) {
+	result.Groups = []M{}
+	result.UnknownCount = 0
 	slices.SortFunc(result.Sessions, func(a, b Session) int { return strings.Compare(b.UpdatedAt, a.UpdatedAt) })
 	unique := []Session{}
 	seen := map[string]bool{}
@@ -538,7 +546,6 @@ func ScanSessions(ctx context.Context, paths SessionPaths) (SessionScan, error) 
 		result.Groups = append(result.Groups, g)
 	}
 	slices.SortFunc(result.Groups, func(a, b M) int { return strings.Compare(str(b["updatedAt"]), str(a["updatedAt"])) })
-	return result, ctx.Err()
 }
 
 // ResumeCommand returns a portable command for the terminal's current directory.

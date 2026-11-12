@@ -217,7 +217,7 @@ window.gateway.onChange(()=>refreshController.notify());
 document.addEventListener('visibilitychange',()=>refreshController.visibilityChanged());
 window.addEventListener('pagehide',()=>refreshController.dispose());
 $('#content').addEventListener('toggle',event=>{if(page==='sessions')sessionsView.toggle(event.target);},true);
-const confirmationUI=mountActionConfirmation({onClosed:()=>{refresh().catch(e=>toast(e.message,true));}});
+const confirmationUI=mountActionConfirmation({onClosed:()=>{render();refresh().catch(e=>toast(e.message,true));}});
 scriptsView.initEditor();mountCodeEditor({confirmAction,toast});hydrateIcons();refresh().catch(e=>toast(e.message,true));
 
 let draggedMenu=null;$('#content').addEventListener('dragstart',event=>{const item=eventElement(event)?.closest<HTMLElement>('[data-menu-item]');if(item){draggedMenu=item.dataset.menuItem;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',draggedMenu);}});$('#content').addEventListener('dragover',event=>{if(draggedMenu&&eventElement(event)?.closest<HTMLElement>('[data-menu-item]'))event.preventDefault();});$('#content').addEventListener('drop',event=>{const item=eventElement(event)?.closest<HTMLElement>('[data-menu-item]');if(item&&draggedMenu){event.preventDefault();settingsView.drop(draggedMenu,item.dataset.menuItem);draggedMenu=null;render();}});$('#content').addEventListener('dragend',()=>draggedMenu=null);

@@ -17,6 +17,7 @@ export interface ClientStatus {installed?:boolean;version?:string;path?:string;s
 export interface Session {key:string;client:ClientId;id:string;directory:string;directoryKey:string;title:string;updatedAt:string;createdAt?:string;model?:string;source?:string;file?:string;resumable?:boolean}
 export interface SessionEntry {id:string;kind:'message'|'tool'|'result'|'event';role?:string;time?:string;text?:string;name?:string;callId?:string;input?:string;output?:string;status?:string;phase?:string;truncated?:boolean}
 export interface SessionTranscript {session:Session;entries:SessionEntry[];nextCursor:string;hasMore:boolean;warnings:string[]}
+export interface SessionDeletionResult {cancelled?:boolean;deleted?:number;removed?:{client:ClientId;id:string}[];partial?:boolean;errors?:string[];warnings?:string[]}
 export interface SessionData {sessions:Session[];groups:{key:string;directory:string;count:number;updatedAt:string}[];warnings:string[];sources?:unknown[];loading?:boolean;deleting?:boolean;error?:string;scannedAt?:string;truncated?:boolean;unknownCount?:number}
 export interface UsageStatus {totalRequests?:number;savedThisRun?:number;error?:string;failedWrites?:number;saved?:number;pending?:number}
 export interface PromptState {id:string;kind:'delete'|'confirm'|'info'|'file'|'trust'|'install'|'update'|'uninstall'|'config';phase:'ready'|'preparing'|'validating'|'deleting'|'cleaning'|'updating'|'installing'|'uninstalling';title:string;text:string;warning?:string;confirmLabel?:string;detailsLabel?:string;details?:string[];count?:number;error?:string;progress?:string;file?:{mode:'open'|'save';extensions:string[];directory:string;defaultName:string}}
@@ -51,7 +52,7 @@ export interface UsageResult {
  options:{providers:{id:string;name:string}[];models:string[];statuses:number[]};history:{total:number;first:number|null;retention:string};refreshedAt:string;
 }
 export interface SpecializedResults {
- getProviderKey:{key:string};snapshot:AppSnapshot;checkProviders:ProviderCheck[];sessions:SessionData;sessionTranscript:SessionTranscript;browseFiles:FileListing;
+ getProviderKey:{key:string};snapshot:AppSnapshot;checkProviders:ProviderCheck[];sessions:SessionData;deleteSessions:SessionDeletionResult;sessionTranscript:SessionTranscript;browseFiles:FileListing;
  chooseFileDirectory:{cancelled:boolean;directory?:string};chooseFile:{cancelled:boolean;path?:string;directory?:string};usageQuery:UsageResult;
  scriptList:ScriptsResult;scriptGet:ScriptRecord;scriptLogs:ScriptLogResult;
  discover:{models:Model[];lastDiscovery:string};checkClientUpdates:Record<string,ClientStatus>;

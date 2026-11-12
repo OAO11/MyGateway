@@ -254,7 +254,10 @@ func TestSessionDeletionOpenCodeKeepsUnrelatedSessions(t *testing.T) {
 	if integer(plan.Groups[0]["related"]) != 1 {
 		t.Fatal("missing child in confirmation")
 	}
-	deletionRun(t, paths, plan)
+	result := deletionRun(t, paths, plan)
+	if removed := result["removed"].([]SessionRemoval); len(removed) != 2 {
+		t.Fatalf("missing related removal: %v", result)
+	}
 	for _, table := range []string{"session", "message", "part"} {
 		var count int
 		if err = db.QueryRow("SELECT COUNT(*) FROM " + sqlQuote(table)).Scan(&count); err != nil || count != 1 {
@@ -264,5 +267,29 @@ func TestSessionDeletionOpenCodeKeepsUnrelatedSessions(t *testing.T) {
 	var id string
 	if err = db.QueryRow("SELECT id FROM session").Scan(&id); err != nil || id != "ses_unrelated" {
 		t.Fatal("unrelated session was changed", id, err)
+	}
+}
+
+func TestSessionManagerDeletionPrunesCacheBeforeRescan(t *testing.T) {
+	paths, session, _ := deletionFixture(t, "claude")
+	manager := NewSessionManager(t.Context(), paths)
+	manager.data = SessionScan{Sessions: []Session{session}, Groups: []M{{"key": session.DirectoryKey, "count": 1}}}
+	var beforeScan *SessionScan
+	manager.OnChange = func() {
+		snapshot := manager.Snapshot()
+		if snapshot.Loading {
+			beforeScan = &snapshot
+		}
+	}
+	result, err := manager.Delete(t.Context(), deletionPlan(t, paths, session), nil)
+	manager.Wait()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result["deleted"] != 1 {
+		t.Fatal(result)
+	}
+	if beforeScan == nil || len(beforeScan.Sessions) != 0 || len(beforeScan.Groups) != 0 || beforeScan.Deleting {
+		t.Fatalf("deleted rows remained while the rescan started: %+v", beforeScan)
 	}
 }
