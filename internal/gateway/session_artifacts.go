@@ -250,7 +250,7 @@ func collectSessionArtifacts(ctx context.Context, root, client string, ids []str
 		if e != nil {
 			return e
 		}
-		actions[path] = sessionFileAction{Root: root, Path: path, Stamp: digest(b), Kind: "delete"}
+		actions[path] = sessionFileAction{Root: root, Path: path, Stamp: digest(b), Kind: "delete", Optional: true}
 	}
 	return nil
 }

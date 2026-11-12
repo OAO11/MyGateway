@@ -52,6 +52,7 @@ type Backend struct {
 	tasks     sync.WaitGroup
 	calls     sync.WaitGroup
 	mutations sync.Mutex
+	clientOps sync.Mutex
 	mu        sync.RWMutex
 	checks    map[string]M
 	lastError string
@@ -294,7 +295,16 @@ func (b *Backend) Invoke(ctx context.Context, method string, payload any) (any, 
 	defer stop()
 	// Prompt answers and reads use a separate path so a confirmation cannot deadlock the UI.
 	read := slices.Contains([]string{"getProviderKey", "snapshot", "usageQuery", "sessions", "sessionTranscript", "scriptList", "scriptGet", "scriptLogs", "browseFiles", "chooseFileDirectory", "chooseFile", "copySession", "openData", "scriptOpenDirectory", "showClientErrorDetails"}, method)
-	if !read {
+	// npm and version checks must not hold the configuration mutation lock.
+	// Keep the entire batch (including gaps between clients) exclusive, and
+	// reject duplicate management calls instead of queueing stale operations.
+	clientManagement := slices.Contains([]string{"installClient", "uninstallClient", "updateClient", "updateAllClients", "refreshClients", "checkClientUpdates"}, method)
+	if clientManagement {
+		if !b.clientOps.TryLock() {
+			return nil, errors.New("另一个客户端操作正在进行")
+		}
+		defer b.clientOps.Unlock()
+	} else if !read {
 		b.mutations.Lock()
 		defer b.mutations.Unlock()
 	}

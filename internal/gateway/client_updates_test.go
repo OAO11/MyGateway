@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -146,5 +147,73 @@ func TestBatchClientUpdatesRunWithoutPromptAndFinishAfterFailures(t *testing.T) 
 	_, _, _, _, batch := manager.Snapshot()
 	if batch["running"] != false || len(arrayOf(batch["results"])) != 2 {
 		t.Fatal("batch did not finish and unlock clients")
+	}
+}
+
+// Exercise the public Invoke path: testing ClientManager alone misses the
+// backend's lock, which used to serialize npm updates with configuration writes.
+func TestClientUpdatesDoNotBlockOtherClientConfiguration(t *testing.T) {
+	for _, method := range []string{"updateClient", "updateAllClients"} {
+		t.Run(method, func(t *testing.T) {
+			b := syncStatusBackend(t)
+			started, release := make(chan struct{}), make(chan struct{})
+			var startOnce, releaseOnce sync.Once
+			t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
+			b.Clients = clientUpdateFixture(t, func(r *http.Request) (*http.Response, error) {
+				startOnce.Do(func() { close(started) })
+				select {
+				case <-release:
+				case <-r.Context().Done():
+					return nil, r.Context().Err()
+				}
+				return nil, errors.New("fixture registry failure")
+			})
+			done := make(chan struct{})
+			go func() { defer close(done); b.Invoke(t.Context(), method, "codex") }()
+			select {
+			case <-started:
+			case <-time.After(3 * time.Second):
+				t.Fatal("update did not start")
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			saved := make(chan error, 1)
+			go func() { _, err := b.Invoke(ctx, "setClient", syncStatusPayload("claude")); saved <- err }()
+			select {
+			case err := <-saved:
+				if err != nil {
+					t.Fatalf("save during update: %v", err)
+				}
+			case <-ctx.Done():
+				t.Fatal("Claude configuration waited for the Codex update")
+			}
+			if state := b.Store.Snapshot(); state.SyncStatus["claude"]["dirty"] != false {
+				t.Fatalf("Claude configuration was not synchronized: %v", state.SyncStatus)
+			}
+			if _, err := os.ReadFile(b.Syncer.Paths["claude"]); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-done:
+				t.Fatal("update finished before save was verified")
+			default:
+			}
+			duplicate := make(chan error, 1)
+			go func() { _, err := b.Invoke(ctx, "updateClient", "claude"); duplicate <- err }()
+			select {
+			case err := <-duplicate:
+				if err == nil {
+					t.Fatal("concurrent npm operation accepted")
+				}
+			case <-ctx.Done():
+				t.Fatal("duplicate update queued instead of reporting busy")
+			}
+			releaseOnce.Do(func() { close(release) })
+			select {
+			case <-done:
+			case <-time.After(3 * time.Second):
+				t.Fatal("update did not finish")
+			}
+		})
 	}
 }

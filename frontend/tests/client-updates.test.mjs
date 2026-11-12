@@ -173,3 +173,16 @@ test('a snapshot refresh failure clears the checking lock and never reports succ
  assert.equal(notices.length,1);assert.equal(notices[0].error,true);
  assert.match(notices[0].message,/Snapshot unavailable/);
 });
+
+
+test('updating Codex keeps Claude configuration controls available',()=>{
+ const state=snapshot();
+ state.clientsDetected.claude={installed:true,version:'1.0.0'};
+ const html=view(state).render();
+ const claude=html.match(/<article[^>]*data-client-app="claude"[\s\S]*?<\/article>/)?.[0];
+ assert.ok(claude);
+ assert.doesNotMatch(claude.match(/<button[^>]*data-action="toggle-client-config"[^>]*>/)?.[0]||assert.fail('missing Claude configuration'),/disabled/);
+ assert.doesNotMatch(claude,/<fieldset[^>]*disabled|<details[^>]*inert/);
+ assert.match(claude,/保存配置/);
+ assert.match(action(html,'toggle-client-config'),/disabled/);
+});

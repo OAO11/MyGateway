@@ -10,11 +10,20 @@ import (
 )
 
 func lockMutableFile(path string) (*os.File, error) {
+	return openSessionFile(path, windows.GENERIC_READ|windows.GENERIC_WRITE|windows.DELETE, windows.FILE_SHARE_READ)
+}
+
+// Deleting an owned transcript requires read/delete access, not exclusive write
+// access. Respect the existing handle's delete sharing, as normal file deletion does.
+func openDeletableSessionFile(path string) (*os.File, error) {
+	return openSessionFile(path, windows.GENERIC_READ|windows.DELETE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE)
+}
+func openSessionFile(path string, access, sharing uint32) (*os.File, error) {
 	p, e := windows.UTF16PtrFromString(path)
 	if e != nil {
 		return nil, e
 	}
-	h, e := windows.CreateFile(p, windows.GENERIC_READ|windows.GENERIC_WRITE|windows.DELETE, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	h, e := windows.CreateFile(p, access, sharing, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
 	if e != nil {
 		return nil, e
 	}

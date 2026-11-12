@@ -23,10 +23,12 @@ type sessionDBAction struct {
 	Root, Path, Stamp string
 	Queries           []sessionDBQuery
 	Count             int
+	Optional          bool
 }
 type sessionFileAction struct {
 	Root, Path, Stamp, Kind string
 	Content                 []byte
+	Optional                bool
 }
 type SessionDeletePlan struct {
 	Selected []Session
@@ -38,6 +40,10 @@ type SessionDeletePlan struct {
 }
 
 func checkedSessionPath(root, path string) (string, error) {
+	root, path = displayDirectory(root), displayDirectory(path)
+	if !filepath.IsAbs(root) || !filepath.IsAbs(path) {
+		return "", errors.New("会话文件必须使用完整本地路径")
+	}
 	root, e := filepath.Abs(root)
 	if e != nil {
 		return "", e
@@ -514,7 +520,14 @@ func PlanSessionDeletion(ctx context.Context, paths SessionPaths, selected []Ses
 			slices.Sort(idList)
 		}
 		plan.Groups = append(plan.Groups, M{"client": client, "count": len(chosen), "related": len(ids) - len(chosen), "ids": idList, "directories": sessionScopeDirectories(chosen, idList, records)})
-		addFile := func(path, kind string) error {
+		addFile := func(path, kind string) (err error) {
+			optional := !primarySessionFile(root, path, client, kind)
+			defer func() {
+				if err != nil && optional {
+					plan.Warnings = append(plan.Warnings, "关联记录未清理："+filepath.Base(path)+"："+err.Error())
+					err = nil
+				}
+			}()
 			path, e := checkedSessionPath(root, path)
 			if e != nil {
 				return e
@@ -549,7 +562,7 @@ func PlanSessionDeletion(ctx context.Context, paths SessionPaths, selected []Ses
 					return nil
 				}
 			}
-			actions[path] = sessionFileAction{Root: root, Path: path, Stamp: digest(b), Kind: kind, Content: content}
+			actions[path] = sessionFileAction{Root: root, Path: path, Stamp: digest(b), Kind: kind, Content: content, Optional: optional}
 			return nil
 		}
 		rollouts := []string{}
@@ -575,10 +588,10 @@ func PlanSessionDeletion(ctx context.Context, paths SessionPaths, selected []Ses
 				if regular(path) {
 					identityOK := false
 					for _, r := range records {
-						if samePath(r.file, path) && r.id == record.id {
+						if samePath(displayDirectory(r.file), path) && r.id == record.id {
 							identityOK = true
 						}
-						if samePath(r.rollout, path) && r.id != record.id {
+						if samePath(displayDirectory(r.rollout), path) && r.id != record.id {
 							return nil, errors.New("多个会话指向同一文件，未删除")
 						}
 					}
@@ -608,14 +621,14 @@ func PlanSessionDeletion(ctx context.Context, paths SessionPaths, selected []Ses
 				return nil, e
 			}
 			if count > 0 {
-				plan.DBs = append(plan.DBs, sessionDBAction{Root: root, Path: path, Stamp: stamp, Queries: queries, Count: count})
+				plan.DBs = append(plan.DBs, sessionDBAction{Root: root, Path: path, Stamp: stamp, Queries: queries, Count: count, Optional: !samePath(filepath.Dir(path), root) || client == "codex" && !regexp.MustCompile(`^state_\d+\.sqlite$`).MatchString(filepath.Base(path))})
 			}
 		}
 		// Only recognized session-owned folders and index files are eligible.
 		folders := []string{}
 		switch client {
 		case "codex":
-			folders = []string{"sessions", "archived_sessions", "shell_snapshots", "shell-snapshots", "thread-writer-locks", "log", "logs"}
+			folders = []string{"sessions", "archived_sessions", "shell_snapshots", "shell-snapshots", "log", "logs"}
 		case "claude":
 			folders = []string{"projects", "file-history", "session-env", "tasks", "todos", "debug", "sessions", "shell-snapshots", "plans", "tool-results", "backups", "teams", "daemon/attach-journal", "daemon/dispatch", "daemon/pty-pids"}
 		case "opencode":
@@ -768,20 +781,22 @@ func PlanSessionDeletion(ctx context.Context, paths SessionPaths, selected []Ses
 						if _, e = safeLocalPath(sibling, false); e != nil {
 							return nil, e
 						}
-						actions[sibling] = sessionFileAction{Root: filepath.Dir(root), Path: sibling, Stamp: digest(b), Kind: "json", Content: next}
+						actions[sibling] = sessionFileAction{Root: filepath.Dir(root), Path: sibling, Stamp: digest(b), Kind: "json", Content: next, Optional: true}
 					}
 				}
 			}
 		}
 		if e = collectSessionArtifacts(ctx, root, client, idList, dbs, actions); e != nil {
-			return nil, e
+			plan.Warnings = append(plan.Warnings, "关联附件未全部清理："+e.Error())
 		}
 	}
 	for _, action := range actions {
 		plan.Files = append(plan.Files, action)
 	}
 	slices.SortFunc(plan.Files, func(a, b sessionFileAction) int { return strings.Compare(a.Path, b.Path) })
-	b, _ := json.Marshal(plan)
+	// Confirmation authorizes session identities and project scope, not a
+	// snapshot of shared history/log files which other clients keep appending to.
+	b, _ := json.Marshal(plan.Groups)
 	plan.Token = digest(b)
 	return plan, nil
 }
@@ -791,8 +806,12 @@ func ExecuteSessionDeletion(ctx context.Context, paths SessionPaths, plan *Sessi
 		return nil, e
 	}
 	if fresh.Token != plan.Token {
-		return nil, errors.New("所选会话、文件或索引在确认后变化，请刷新后重新确认")
+		return nil, errors.New("所选会话或关联子会话的范围在确认后变化，请刷新后重新确认")
 	}
+	// Use newly read contents so unrelated index entries written while the
+	// confirmation was open are preserved.
+	plan = fresh
+	warnings := slices.Clone(plan.Warnings)
 	type locked struct {
 		action sessionFileAction
 		file   *os.File
@@ -807,15 +826,28 @@ func ExecuteSessionDeletion(ctx context.Context, paths SessionPaths, plan *Sessi
 		if _, e = checkedSessionPath(a.Root, a.Path); e != nil {
 			return nil, e
 		}
-		f, e := lockMutableFile(a.Path)
-		if e != nil {
-			return nil, fmt.Errorf("会话文件正在使用，未删除：%s", filepath.Base(a.Path))
+		open := lockMutableFile
+		if a.Kind == "delete" {
+			open = openDeletableSessionFile
+		}
+		f, err := open(a.Path)
+		if err == nil {
+			data, readErr := io.ReadAll(io.LimitReader(f, (256<<20)+1))
+			if readErr != nil || digest(data) != a.Stamp {
+				err = errors.New("会话文件在锁定前发生变化")
+			}
+		}
+		if err != nil {
+			if f != nil {
+				f.Close()
+			}
+			if a.Optional {
+				warnings = append(warnings, "关联记录未清理："+filepath.Base(a.Path)+"："+err.Error())
+				continue
+			}
+			return nil, fmt.Errorf("无法删除会话文件 %s，请关闭占用该会话的客户端后重试：%w", filepath.Base(a.Path), err)
 		}
 		locks = append(locks, locked{a, f})
-		b, e := io.ReadAll(io.LimitReader(f, 256<<20))
-		if e != nil || digest(b) != a.Stamp {
-			return nil, errors.New("会话文件在锁定前发生变化，未删除")
-		}
 	}
 	type transaction struct {
 		action sessionDBAction
@@ -830,53 +862,85 @@ func ExecuteSessionDeletion(ctx context.Context, paths SessionPaths, plan *Sessi
 		}
 	}()
 	for _, a := range plan.DBs {
-		if _, e = checkedSessionPath(a.Root, a.Path); e != nil {
-			return nil, e
+		prepare := func() (db *sql.DB, tx *sql.Tx, err error) {
+			defer func() {
+				if err != nil {
+					if tx != nil {
+						tx.Rollback()
+					}
+					if db != nil {
+						db.Close()
+					}
+				}
+			}()
+			if _, err = checkedSessionPath(a.Root, a.Path); err != nil {
+				return
+			}
+			db, err = openSessionDB(a.Path, true)
+			if err != nil {
+				return
+			}
+			if _, err = db.Exec("PRAGMA foreign_keys=ON;PRAGMA secure_delete=ON;"); err != nil {
+				return
+			}
+			tx, err = db.BeginTx(ctx, nil)
+			if err != nil {
+				return
+			}
+			if _, err = tx.Exec("PRAGMA defer_foreign_keys=ON"); err != nil {
+				return
+			}
+			stamp, _, stampErr := dbDeletionStamp(tx, a.Queries)
+			if stampErr != nil {
+				err = stampErr
+				return
+			}
+			if stamp != a.Stamp {
+				err = errors.New("会话数据库目标记录已变化")
+				return
+			}
+			for _, q := range a.Queries {
+				if _, err = tx.Exec("DELETE FROM "+sqlQuote(q.Table)+" WHERE "+q.Where, q.Args...); err != nil {
+					return
+				}
+			}
+			violations, checkErr := queryMaps(tx, "PRAGMA foreign_key_check")
+			if checkErr != nil {
+				err = checkErr
+				return
+			}
+			if len(violations) > 0 {
+				err = errors.New("数据库关联约束未通过")
+				return
+			}
+			return
 		}
-		db, e := openSessionDB(a.Path, true)
-		if e != nil {
-			return nil, e
-		}
-		_, e = db.Exec("PRAGMA foreign_keys=ON;PRAGMA secure_delete=ON;")
-		if e != nil {
-			db.Close()
-			return nil, e
-		}
-		tx, e := db.BeginTx(ctx, nil)
-		if e != nil {
-			db.Close()
-			return nil, e
+		db, tx, err := prepare()
+		if err != nil {
+			if !a.Optional {
+				return nil, err
+			}
+			warnings = append(warnings, "关联数据库未清理："+filepath.Base(a.Path)+"："+err.Error())
+			continue
 		}
 		transactions = append(transactions, transaction{a, db, tx})
-		if _, e = tx.Exec("PRAGMA defer_foreign_keys=ON"); e != nil {
-			return nil, e
-		}
-		stamp, _, e := dbDeletionStamp(tx, a.Queries)
-		if e != nil || stamp != a.Stamp {
-			return nil, errors.New("会话数据库目标记录已变化，未删除")
-		}
-		for _, q := range a.Queries {
-			if _, e = tx.Exec("DELETE FROM "+sqlQuote(q.Table)+" WHERE "+q.Where, q.Args...); e != nil {
-				return nil, e
-			}
-		}
-		violations, e := queryMaps(tx, "PRAGMA foreign_key_check")
-		if e != nil || len(violations) > 0 {
-			return nil, errors.New("数据库关联约束未通过，未删除")
-		}
 	}
+
 	if progress != nil {
 		progress("deleting")
 	}
 	errorsList := []string{}
-	warnings := slices.Clone(plan.Warnings)
-	committed := 0
+	committed := []transaction{}
 	for _, t := range transactions {
 		if e = t.tx.Commit(); e != nil {
+			if t.action.Optional {
+				warnings = append(warnings, "关联数据库未清理："+filepath.Base(t.action.Path)+"："+e.Error())
+				continue
+			}
 			errorsList = append(errorsList, e.Error())
 			break
 		}
-		committed++
+		committed = append(committed, t)
 	}
 	if len(errorsList) == 0 {
 		for _, lock := range locks {
@@ -895,8 +959,12 @@ func ExecuteSessionDeletion(ctx context.Context, paths SessionPaths, plan *Sessi
 				}
 			}
 			if e != nil {
-				errorsList = append(errorsList, filepath.Base(lock.action.Path)+": "+e.Error())
-				break
+				if lock.action.Optional {
+					warnings = append(warnings, "关联记录未清理："+filepath.Base(lock.action.Path)+": "+e.Error())
+				} else {
+					errorsList = append(errorsList, filepath.Base(lock.action.Path)+": "+e.Error())
+					break
+				}
 			}
 		}
 	}
@@ -906,7 +974,7 @@ func ExecuteSessionDeletion(ctx context.Context, paths SessionPaths, plan *Sessi
 	if progress != nil {
 		progress("cleaning")
 	}
-	for _, t := range transactions[:committed] {
+	for _, t := range committed {
 		if _, e = t.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); e != nil {
 			warnings = append(warnings, "数据库 WAL 清理未完成："+filepath.Base(t.action.Path))
 		}
@@ -979,4 +1047,26 @@ func sessionScopeDirectories(chosen []Session, ids []string, records []sessionId
 	}
 	slices.SortFunc(out, func(a, b M) int { return strings.Compare(str(a["directoryKey"]), str(b["directoryKey"])) })
 	return out
+}
+
+// Shared indexes and sidecars are cleanup, not prerequisites for removing the
+// authoritative transcript/session record. Their failures remain visible.
+func primarySessionFile(root, path, client, kind string) bool {
+	if kind != "delete" {
+		return false
+	}
+	rel, err := filepath.Rel(displayDirectory(root), displayDirectory(path))
+	if err != nil {
+		return false
+	}
+	rel = filepath.ToSlash(rel)
+	switch client {
+	case "codex":
+		return filepath.Ext(path) == ".jsonl" && (strings.HasPrefix(rel, "sessions/") || strings.HasPrefix(rel, "archived_sessions/"))
+	case "claude":
+		return filepath.Ext(path) == ".jsonl" && strings.HasPrefix(rel, "projects/")
+	case "opencode":
+		return filepath.Ext(path) == ".json" && strings.HasPrefix(rel, "storage/session/")
+	}
+	return false
 }

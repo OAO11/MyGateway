@@ -306,7 +306,7 @@ func (b *Backend) deleteSessions(ctx context.Context, input M) (any, error) {
 		}
 	}
 	text := fmt.Sprintf("永久删除所选 %d 个会话及 %d 个关联子会话，清理已识别的会话文件和索引，不经过回收站。", len(selected), related)
-	warning := "确认后会重新核对会话身份并锁定文件。正在使用或已变化的记录会拒绝删除。"
+	warning := "确认后会重新核对会话身份与关联范围。被客户端独占的会话需关闭后重试；日志、索引或附件清理失败会单独提示。"
 	if cross > 0 {
 		warning = fmt.Sprintf("包含其他项目目录中的 %d 个关联子会话；项目源码保留。", cross) + warning
 	}
