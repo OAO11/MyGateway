@@ -374,7 +374,11 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		reject(502, "上游返回重定向，已阻止凭据外发")
 		return
 	}
-	row["status"] = res.StatusCode
+	clientStatus := res.StatusCode
+	if clientStatus == 520 {
+		clientStatus = http.StatusBadGateway
+	}
+	row["status"] = clientStatus
 	row["outcome"] = "success"
 	if res.StatusCode >= 400 {
 		row["outcome"] = "http_error"
@@ -391,7 +395,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			w.Header().Set(k, v)
 		}
 	}
-	w.WriteHeader(res.StatusCode)
+	w.WriteHeader(clientStatus)
 	rc := http.NewResponseController(w)
 	_ = rc.Flush()
 	timer := time.AfterFunc(5*time.Minute, cancel)

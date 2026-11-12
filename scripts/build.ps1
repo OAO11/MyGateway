@@ -18,7 +18,7 @@ $wailsCommand = Get-Command wails3 -ErrorAction SilentlyContinue
 $wailsPath = if ($wailsCommand) { $wailsCommand.Source } else { Join-Path ((& go env GOPATH).Trim()) 'bin\wails3.exe' }
 if (-not (Test-Path -LiteralPath $wailsPath)) { throw 'Install Wails CLI: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0' }
 Invoke-Checked $wailsPath @('generate','syso','-arch','amd64','-icon','frontend/public/assets/icon.ico','-info','packaging/windows/info.json','-manifest','packaging/windows/app.manifest','-out','resource_windows_amd64.syso')
-Invoke-Checked 'go' @('build','-tags','production','-trimpath','-ldflags','-s -w -H windowsgui','-o','build/bin/MyGateway.exe','.')
+Invoke-Checked 'go' @('build','-tags','production','-trimpath','-ldflags',"-s -w -H windowsgui -X main.version=$version",'-o','build/bin/MyGateway.exe','.')
 $updateRuntime = Get-Content -LiteralPath internal/updatepack/runtime.json -Raw | ConvertFrom-Json
 $nodeVersion = $updateRuntime.node_version
 $nodeHash = $updateRuntime.node_sha256
@@ -36,6 +36,20 @@ Copy-Item -LiteralPath LICENSE,README.md -Destination build\bin
 Invoke-Checked 'node' @('scripts/third-party-notices.mjs')
 $exeInfo = (Get-Item -LiteralPath build\bin\MyGateway.exe).VersionInfo
 if ($exeInfo.FileVersion -ne "$version.0") { throw 'EXE version resource verification failed' }
+$executable = Join-Path $buildRoot 'build\bin\MyGateway.exe'
+$versionStart = [System.Diagnostics.ProcessStartInfo]::new($executable)
+$versionStart.ArgumentList.Add('--version')
+$versionStart.UseShellExecute = $false
+$versionStart.CreateNoWindow = $true
+$versionStart.RedirectStandardOutput = $true
+$versionStart.RedirectStandardError = $true
+$versionProcess = [System.Diagnostics.Process]::Start($versionStart)
+try {
+ $reportedVersion = $versionProcess.StandardOutput.ReadToEnd().Trim()
+ $versionError = $versionProcess.StandardError.ReadToEnd()
+ $versionProcess.WaitForExit()
+ if ($versionProcess.ExitCode -ne 0 -or $reportedVersion -cne "My Gateway $version") { throw "EXE application version verification failed: $versionError" }
+} finally { $versionProcess.Dispose() }
 if ($Setup) {
  if (-not $NsisPath) {
   $nsisCommand = Get-Command makensis -ErrorAction SilentlyContinue

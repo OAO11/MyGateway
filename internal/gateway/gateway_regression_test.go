@@ -201,6 +201,45 @@ func TestUpstreamAuthenticationFailuresRemainDistinctFromLocalAuth(t *testing.T)
 		})
 	}
 }
+func TestUpstream520MapsToBadGatewayAndRetainsUpstreamDetails(t *testing.T) {
+	b := syncStatusBackend(t)
+	body := `{"error":{"message":"upstream returned 520"}}`
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Request-Id", "upstream-520-fixture")
+		w.WriteHeader(520)
+		_, _ = io.WriteString(w, body)
+	}))
+	defer upstream.Close()
+	key, err := b.Store.Encrypt("provider-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Store.Update(func(s *State) error {
+		s.Providers[0].BaseURL = upstream.URL
+		s.Providers[0].Secret = key
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.setClient(syncStatusPayload("codex")); err != nil {
+		t.Fatal(err)
+	}
+	h := http.Header{"Authorization": []string{"Bearer " + b.Store.Snapshot().GatewayToken}}
+	w := gatewayRequest(t, b, "p_123456789abc/fixture-model", h)
+	if w.Code != http.StatusBadGateway || w.Body.String() != body || w.Header().Get("X-Request-Id") != "upstream-520-fixture" {
+		t.Fatalf("unexpected client response: %d %q %v", w.Code, w.Body.String(), w.Header())
+	}
+	result, err := b.Usage.Query(M{"range": "all"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := result["rows"].([]M)[0]
+	if integer(row["status"]) != http.StatusBadGateway || integer(row["upstreamStatus"]) != 520 || row["outcome"] != "http_error" {
+		t.Fatalf("incorrect upstream/client status accounting: %v", row)
+	}
+}
+
 func fmtStatus(status int) string {
 	if status == 401 {
 		return "401"
