@@ -94,6 +94,24 @@ func sessionTitle(v any) string {
 	return cleanTitle(strings.Join(out, " "))
 }
 
+func claudeSessionTitle(v any) string {
+	title := sessionTitle(v)
+	if title == "" || strings.Contains(title, "<command-name>") {
+		return ""
+	}
+	for _, marker := range []string{
+		"<local-command-caveat>",
+		"<local-command-stdout>",
+		"<local-command-stderr>",
+		"<task-notification>",
+	} {
+		if strings.Contains(title, marker) {
+			return ""
+		}
+	}
+	return title
+}
+
 type Session struct {
 	Key          string `json:"key"`
 	Client       string `json:"client"`
@@ -456,7 +474,7 @@ func ScanSessions(ctx context.Context, paths SessionPaths) (SessionScan, error) 
 				}
 			}
 			if r["type"] == "user" && r["isMeta"] != true {
-				if text := sessionTitle(object(r["message"])["content"]); text != "" {
+				if text := claudeSessionTitle(object(r["message"])["content"]); text != "" {
 					title = text
 					break
 				}
