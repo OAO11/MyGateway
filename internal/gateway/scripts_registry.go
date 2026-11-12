@@ -508,7 +508,7 @@ func (l *ScriptLogs) Query(input M) (M, error) {
 	if size == 0 {
 		size = 50
 	}
-	if page < 1 || !slices.Contains([]int{10, 20, 50, 100}, size) {
+	if page < 1 || !validPaginationPageSize(size) {
 		return nil, errors.New("脚本日志分页无效")
 	}
 	top, e := first(l.db, "SELECT COALESCE(MAX(seq),0) AS n FROM script_logs")

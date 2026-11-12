@@ -1,13 +1,12 @@
 import {createHistorySelects} from './history-select.ts';
-import {renderPagination} from './pagination.ts';
+import {PAGINATION_PAGE_SIZES,renderPagination} from './pagination.ts';
 export function createProvidersView({getState,esc,icon,heading,empty}){
  const dragIcon='<svg viewBox="0 0 12 20" aria-hidden="true"><g fill="currentColor"><circle cx="3" cy="4" r="1.6"/><circle cx="9" cy="4" r="1.6"/><circle cx="3" cy="10" r="1.6"/><circle cx="9" cy="10" r="1.6"/><circle cx="3" cy="16" r="1.6"/><circle cx="9" cy="16" r="1.6"/></g></svg>';
- const pageSizes=[4,8,16,32,64];
- const selected=new Set(),selects=createHistorySelects();let search='',viewport=null,page=1,pageSize=8;
+ const selected=new Set(),selects=createHistorySelects();let search='',viewport=null,page=1,pageSize=20;
  const filtered=()=>getState().providers.filter(provider=>provider.name.toLowerCase().includes(search.toLowerCase()));
  function pagination(){const providers=filtered(),pages=Math.max(1,Math.ceil(providers.length/pageSize));page=Math.max(1,Math.min(page,pages));const start=(page-1)*pageSize;return{providers:providers.slice(start,start+pageSize),total:providers.length,pages,start};}
  function movePage(delta){const {pages}=pagination();page=Math.max(1,Math.min(page+delta,pages));}
- function pager(){const {total,pages,start}=pagination();return renderPagination({summary:`${total?start+1:0}–${Math.min(start+pageSize,total)} / ${total} 个供应商 · 共 ${pages} 页`,page,pageCount:pages,pageSize,pageSizes,actionAttribute:'data-action',actionPrefix:'provider-',pageAttribute:'data-provider-page-num',sizeId:'provider-page-size',sizeLabel:'每页供应商数量',className:'pagination-bar provider-pagination',sizeText:size=>`${size} 条 / 页`});}
+ function pager(){const {total,pages,start}=pagination();return renderPagination({summary:`${total?start+1:0}–${Math.min(start+pageSize,total)} / ${total} 个供应商 · 共 ${pages} 页`,page,pageCount:pages,pageSize,actionAttribute:'data-action',actionPrefix:'provider-',pageAttribute:'data-provider-page-num',sizeId:'provider-page-size',sizeLabel:'每页供应商数量',className:'pagination-bar provider-pagination',sizeText:size=>`${size} 条 / 页`});}
  function prune(){const valid=new Set(getState().providers.map(provider=>provider.id));for(const id of selected)if(!valid.has(id))selected.delete(id);}
  function status(provider){
   const check=getState().providerChecks?.[provider.id];if(!check)return'';
@@ -21,5 +20,5 @@ export function createProvidersView({getState,esc,icon,heading,empty}){
  function captureViewport(root){selects.capture();const records=root.querySelector('.provider-records');if(records)viewport={search:records.dataset.providerSearch,page:records.dataset.providerPage,pageSize:records.dataset.providerPageSize,top:records.scrollTop,left:records.scrollLeft,header:root.querySelector('.provider-page-top')?.scrollTop||0};}
  function restoreViewport(root){selects.restore(root,'providers');const records=root.querySelector('.provider-records');if(records&&viewport){records.scrollTop=viewport.search===search&&viewport.page===String(page)&&viewport.pageSize===String(pageSize)?viewport.top:0;records.scrollLeft=viewport.left;const header=root.querySelector('.provider-page-top');if(header)header.scrollTop=viewport.header;}}
  function goToPage(value){const pages=pagination().pages;if(Number.isSafeInteger(value))page=Math.max(1,Math.min(value,pages));}
- return{render,table,captureViewport,restoreViewport,movePage,goToPage,selection:()=>{prune();return[...selected];},search:value=>{search=value;page=1;},change:target=>{if(target.id==='provider-page-size'){const size=Number(target.value);if(pageSizes.includes(size)){pageSize=size;page=1;}return true;}if(target.id==='provider-select-all'){for(const provider of pagination().providers)target.checked?selected.add(provider.id):selected.delete(provider.id);return true;}if(target.dataset.providerSelect){target.checked?selected.add(target.dataset.providerSelect):selected.delete(target.dataset.providerSelect);return true;}return false;}};
+ return{render,table,captureViewport,restoreViewport,movePage,goToPage,selection:()=>{prune();return[...selected];},search:value=>{search=value;page=1;},change:target=>{if(target.id==='provider-page-size'){const size=Number(target.value);if(PAGINATION_PAGE_SIZES.includes(size)){pageSize=size;page=1;}return true;}if(target.id==='provider-select-all'){for(const provider of pagination().providers)target.checked?selected.add(provider.id):selected.delete(provider.id);return true;}if(target.dataset.providerSelect){target.checked?selected.add(target.dataset.providerSelect):selected.delete(target.dataset.providerSelect);return true;}return false;}};
 }

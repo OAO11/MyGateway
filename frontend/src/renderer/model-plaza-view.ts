@@ -1,7 +1,7 @@
 import {effectiveLimits,limitSourceInfo} from '../core/model-limits.ts';
 import {mountProviderFilter} from './provider-filter.ts';
 import {createHistorySelects} from './history-select.ts';
-import {renderPagination} from './pagination.ts';
+import {PAGINATION_PAGE_SIZES,renderPagination} from './pagination.ts';
 
 const columnKey='models.columns.v1';
 const columns=[
@@ -56,7 +56,7 @@ export function createModelPlazaView({getState,esc,icon,heading,storage,toast}){
   const visible=columns.filter(column=>visibleColumns.has(column.id)),slice=rows.slice((page-1)*pageSize,page*pageSize);
   const table=`<div class="plaza-records" tabindex="0" aria-label="模型列表"><table class="table plaza-table" data-min-width="${visible.reduce((sum,column)=>sum+column.width,0)}"><colgroup>${visible.map(column=>`<col data-width="${column.width}">`).join('')}</colgroup><thead><tr>${visible.map(column=>`<th scope="col" data-plaza-column="${column.id}">${column.label}</th>`).join('')}</tr></thead><tbody>${slice.map(row=>`<tr data-plaza-model="${esc(row.provider.id+'/'+row.model.id)}">${visible.map(column=>cell(row,column)).join('')}</tr>`).join('')}</tbody></table></div>`;
   const empty=inventory.length===0?`<div class="empty plaza-empty"><h3>暂无可展示的模型</h3><p>启用供应商并收录模型后，即可在这里查看。</p><button type="button" class="button primary small" data-action="page" data-page="providers">${icon('plus')}前往供应商</button></div>`:`<div class="empty plaza-empty"><h3>没有匹配的模型</h3><p>试试其他关键词或供应商。</p><button type="button" class="button secondary small" data-plaza-action="reset">清空筛选</button></div>`;
-  const pagination=renderPagination({summary:`共 ${rows.length} 个模型 · 共 ${pageCount} 页`,page,pageCount,pageSize,pageSizes:[10,20,50,100],actionAttribute:'data-plaza-action',pageAttribute:'data-plaza-page-number',sizeId:'plaza-page-size',sizeLabel:'模型每页条数',className:'pagination-bar plaza-pagination'});
+  const pagination=renderPagination({summary:`共 ${rows.length} 个模型 · 共 ${pageCount} 页`,page,pageCount,pageSize,actionAttribute:'data-plaza-action',pageAttribute:'data-plaza-page-number',sizeId:'plaza-page-size',sizeLabel:'模型每页条数',className:'pagination-bar plaza-pagination'});
   return `<section id="model-plaza" data-plaza-context="${esc(context())}" data-plaza-page="${page}" data-plaza-size="${pageSize}"><div class="plaza-page-top">`+heading('模型广场','浏览已启用供应商的收录模型，查看各供应商的模型参数。',`<button type="button" class="button secondary" data-action="page" data-page="providers">${icon('providers')}管理供应商</button>`)+`<form id="plaza-filter-form" class="plaza-toolbar"><div class="plaza-search">${icon('search')}<input id="plaza-search" type="search" maxlength="200" aria-label="搜索模型" placeholder="搜索模型名称、ID 或供应商" value="${esc(query)}"><button type="submit" class="button primary small">搜索</button></div><div class="plaza-provider-filter"><select id="plaza-provider" aria-label="模型供应商"><option value="all">全部供应商</option>${providers.map(provider=>`<option value="${esc(provider.id)}" ${providerId===provider.id?'selected':''}>${esc(provider.name)}</option>`).join('')}</select></div></form></div><section class="panel plaza-list-panel"><div class="plaza-list-toolbar"><span class="plaza-count" role="status">${count}</span><div class="plaza-list-actions"><button type="button" class="text-button" data-action="page" data-page="clients">配置客户端 ${icon('arrow')}</button>${columnPicker()}</div></div>${slice.length?table:empty}${pagination}</section></section>`;
  }
  function captureViewport(root){
@@ -113,7 +113,7 @@ export function createModelPlazaView({getState,esc,icon,heading,storage,toast}){
    persistColumns();focusTarget='input[data-plaza-column="'+column+'"]';return true;
   }
   if(target.id==='plaza-provider'){providerId=target.value;page=1;return true;}
-  if(target.id==='plaza-page-size'&&[10,20,50,100].includes(Number(target.value))){pageSize=Number(target.value);page=1;return true;}
+  if(target.id==='plaza-page-size'&&PAGINATION_PAGE_SIZES.includes(Number(target.value))){pageSize=Number(target.value);page=1;return true;}
   return false;
  }
  function dismissColumns(target,root){

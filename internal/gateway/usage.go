@@ -92,7 +92,7 @@ func parseUsage(in M) (usageFilter, error) {
 			return q, errors.New("快照无效")
 		}
 	}
-	if !slices.Contains([]int{10, 20, 50, 100}, q.PageSize) || q.Page < 1 || !slices.Contains([]string{"requests", "providers", "models"}, q.Tab) {
+	if !validPaginationPageSize(q.PageSize) || q.Page < 1 || !slices.Contains([]string{"requests", "providers", "models"}, q.Tab) {
 		return q, errors.New("统计分页参数无效")
 	}
 	if q.Client != "all" && !slices.Contains(RoutingClients, q.Client) {
