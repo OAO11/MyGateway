@@ -16,7 +16,7 @@ const transcriptTestID = "12345678-1234-1234-1234-123456789012"
 
 func transcriptFixture(t *testing.T, client string, rows []M) (*SessionManager, Session, string) {
 	t.Helper()
-	root := t.TempDir()
+	root := clientFixtureRoot(t, t.TempDir())
 	directory := filepath.Join(root, "project")
 	session := Session{ID: transcriptTestID, Client: client, Directory: directory, DirectoryKey: directoryKey(directory), Key: client + ":" + transcriptTestID, Title: "test transcript", Resumable: true}
 	var file string

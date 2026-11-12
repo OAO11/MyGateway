@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing version tag, for example v0.4.31'
+        description: 'Existing version tag, for example v0.4.32'
         required: true
         type: string
 
@@ -214,7 +214,7 @@ jobs:
             '- Fix session deletion for Windows extended-length Codex paths, live writer locks and shared transcripts. Confirmation now revalidates session identities and child-session scope while preserving new unrelated history entries.',
             '- Report busy auxiliary indexes, logs and attachments separately so they do not block removal of the session. Exclusive transcript locks and changes to the authorized session scope still stop deletion.',
             '',
-            'From v0.4.18 or later, use Settings > Application updates to download the small program ZIP and restart into v0.4.31. Providers, custom scripts, usage statistics, logs, databases and encryption keys are preserved.',
+            'From v0.4.18 or later, use Settings > Application updates to download the small program ZIP and restart into v0.4.32. Providers, custom scripts, usage statistics, logs, databases and encryption keys are preserved.',
             '',
             'For v0.4.17 or earlier, install the full Setup into the original directory once. Do not uninstall first. Release assets include Setup, the program update ZIP, latest.json and SHA256SUMS.txt.'
           )
