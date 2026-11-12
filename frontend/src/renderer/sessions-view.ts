@@ -1,5 +1,6 @@
 import type {SessionData,SessionDeletionResult} from "../contracts.ts";
 import {createHistorySelects} from './history-select.ts';
+import {renderPagination} from './pagination.ts';
 import {createSessionTranscriptView} from './session-transcript-view.ts';
 import {clientIcon}from'./client-icons.ts';
 export function createSessionsView({api,esc,icon,toast,onChange=()=>{}}){
@@ -42,7 +43,7 @@ export function createSessionsView({api,esc,icon,toast,onChange=()=>{}}){
  function render(notices=''){
   if(transcript.active())return transcript.render();
   const groups=data.groups||[],selected=groups.find(g=>g.key===group);
-  const matches=(data.sessions||[]).filter(s=>s.directoryKey===group&&(client==='all'||s.client===client)&&(`${s.title} ${s.id}`).toLowerCase().includes(query.toLowerCase()));
+  const matches=matchingSessions();
   const pageCount=Math.max(1,Math.ceil(matches.length/pageSize));if(page>=pageCount)page=pageCount-1;
   const rows=matches.slice(page*pageSize,page*pageSize+pageSize),busy=data.loading||data.deleting||pendingDeletion;
   const viewKey=esc(JSON.stringify([group,client,query,page,pageSize]));
@@ -54,9 +55,10 @@ export function createSessionsView({api,esc,icon,toast,onChange=()=>{}}){
   <section class="panel session-content"><div class="panel-head"><div><h3>${icon('layers')}${selected?'当前目录':'请选择一个项目目录'}</h3>${selected?`<p class="session-current-dir" title="${esc(selected.directory)}">${esc(selected.directory)}</p>`:''}</div><span class="stat-note">${selected?matches.length+' 个会话':'不混合展示其他目录会话'}</span></div>
   ${selected?`<div class="session-filter"><select data-history-select id="session-client-filter" aria-label="会话客户端"><option value="all">全部客户端</option>${Object.entries(names).map(([v,n])=>`<option value="${v}" ${client===v?'selected':''}>${n}</option>`).join('')}</select><div class="session-search-field"><input type="search" id="session-search" aria-label="搜索会话" placeholder="搜索标题或会话 ID…" value="${esc(query)}">${icon('search')}</div></div><div class="session-selection-bar"><label><input type="checkbox" id="session-select-page" ${rows.length&&rows.every(s=>selectedKeys.has(s.key))?'checked':''} ${busy||!rows.length?'disabled':''}>选择本页</label><span>已选 ${selectedKeys.size} 个（最多 100）</span><button class="text-button" data-session-action="clear-selection" ${busy?'disabled':''}>清空选择</button><button class="button danger small" data-session-action="delete-selected" ${busy||!selectedKeys.size?'disabled':''}>${icon('trash')}永久删除已选</button></div>
   <div class="session-records" data-session-view-key="${viewKey}" tabindex="0" role="region" aria-label="当前项目会话列表">${rows.length?`<table class="table session-table"><thead><tr><th class="session-check-column"></th><th>会话标题</th><th>客户端</th><th>最后更新</th><th>操作</th></tr></thead><tbody>${rows.map(s=>`<tr><td class="session-check-column"><input type="checkbox" aria-label="选择会话 ${esc(s.id)}" data-session-select="${esc(s.key)}" ${selectedKeys.has(s.key)?'checked':''} ${busy?'disabled':''}></td><td><div class="session-title">${clientIcon(s.client)}<button class="session-open-title" data-session-action="view" data-session-key="${esc(s.key)}" title="查看对话：${esc(s.title)}" ${busy?'disabled':''}>${esc(s.title)}</button></div></td><td><span class="session-client-name" title="${names[s.client]}">${names[s.client]}</span></td><td>${new Date(s.updatedAt).toLocaleString()}</td><td><div class="session-actions"><button class="text-button" data-session-action="view" data-session-key="${esc(s.key)}" ${busy?'disabled':''}>查看对话</button><button class="text-button" data-session-action="copy-id" data-session-key="${esc(s.key)}" ${busy?'disabled':''}>复制 ID</button><button class="button secondary small" data-session-action="copy-command" data-session-key="${esc(s.key)}" ${s.resumable&&!busy?'':'disabled'}><span aria-hidden="true">▶</span>复制恢复命令</button><button class="text-button delete-session" data-session-action="delete-one" data-session-key="${esc(s.key)}" ${busy?'disabled':''}>永久删除</button></div></td></tr>`).join('')}</tbody></table>`:'<div class="session-empty">当前目录没有匹配的会话。</div>'}</div>
-  <div class="session-pagination"><span>共 ${matches.length} 个会话 · 共 ${pageCount} 页</span><select data-history-select id="session-page-size" aria-label="会话每页条数">${[10,20,50,100].map(size=>`<option value="${size}" ${size===pageSize?'selected':''}>${size} 条/页</option>`).join('')}</select><button class="button secondary small" data-session-action="previous" ${page===0?'disabled':''}>上一页</button><span>${page+1} / ${pageCount}</span><button class="button secondary small" data-session-action="next" ${page+1>=pageCount?'disabled':''}>下一页</button></div>`:`<div class="session-records" data-session-view-key="${viewKey}" tabindex="0" role="region" aria-label="当前项目会话列表"><div class="session-empty">从左侧选择精确目录。相同文件夹名、父子目录和其他工作树不会合并。</div></div>`}</section></div>
+  ${renderPagination({summary:`共 ${matches.length} 个会话 · 共 ${pageCount} 页`,page:page+1,pageCount,pageSize,pageSizes:[10,20,50,100],actionAttribute:'data-session-action',pageAttribute:'data-session-page',sizeId:'session-page-size',sizeLabel:'会话每页条数',className:'pagination-bar session-pagination',sizeText:size=>`${size} 条/页`})}`:`<div class="session-records" data-session-view-key="${viewKey}" tabindex="0" role="region" aria-label="当前项目会话列表"><div class="session-empty">从左侧选择精确目录。相同文件夹名、父子目录和其他工作树不会合并。</div></div>`}</section></div>
   <div class="session-footnote">${icon('info')}<span>${data.scannedAt?'上次扫描 '+new Date(data.scannedAt).toLocaleString():''} · ${data.unknownCount||0} 个目录不明或非 Windows 会话未列入目录分组。恢复使用本机客户端命令。永久删除不是物理安全擦除，不处理系统快照或用户另行导出的副本。</span></div>`;
  }
+ function matchingSessions(){return(data.sessions||[]).filter(s=>s.directoryKey===group&&(client==='all'||s.client===client)&&(`${s.title} ${s.id}`).toLowerCase().includes(query.toLowerCase()));}
  async function handle(target){
   if(transcript.active())return transcript.handle(target);
   const directory=target.closest('[data-session-directory]');if(directory){group=directory.dataset.sessionDirectory;page=0;selectedKeys.clear();return true;}
@@ -85,8 +87,11 @@ export function createSessionsView({api,esc,icon,toast,onChange=()=>{}}){
     break;
    }
    case 'refresh':await api('refreshSessions');await refresh();break;
+   case 'first':page=0;break;
    case 'previous':page=Math.max(0,page-1);break;
+   case 'page':page=Math.max(0,Number(b.dataset.sessionPage)-1);break;
    case 'next':page++;break;
+   case 'last':page=Math.max(0,Math.ceil(matchingSessions().length/pageSize)-1);break;
    case 'copy-id':case 'copy-command':await api('copySession',{key:b.dataset.sessionKey,directoryKey:group,type:b.dataset.sessionAction==='copy-id'?'id':'command'});toast(b.dataset.sessionAction==='copy-id'?'会话 ID 已复制':'恢复命令已复制；请在对应项目目录的终端执行');break;
   }return true;
  }

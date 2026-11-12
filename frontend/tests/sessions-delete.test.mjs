@@ -36,7 +36,7 @@ test('batch deletion removes related identities across directories without affec
  const pending=view.handle(action('delete-selected'));deletion.resolve({...success([rows[9],rows[10],child]),deleted:2});
  await new Promise(resolve=>setImmediate(resolve));
  const html=view.render();assert.doesNotMatch(html,new RegExp(`data-session-key="${rows[10].key}"`));assert.match(html,new RegExp(`data-session-key="${sameID.key}"`));assert.doesNotMatch(html,/data-session-directory="other"/);assert.match(html,/共 10 个会话/);
- assert.match(html,/1 \/ 1/); // The final page disappears after the batch is removed.
+ assert.match(html,/共 1 页/);assert.match(html,/data-session-page="1"/); // The final page disappears after the batch is removed.
  assert.equal(view.isDeleting(),false);await pending;
 });
 

@@ -102,7 +102,7 @@ function renderUpdateNotice(){
  const html=renderAppUpdateNotice(state?.appUpdate,esc,icon);
  slot.innerHTML=html;slot.hidden=!html;
 }
-function navigate(target){if(page==='clients'&&target!==page)clientApplications.leave();page=target;}
+function navigate(target){if(page===target)return;if(page==='clients')clientApplications.leave();if(target==='clients')clientRouting.scrollToTop();page=target;}
 function render(){
  if(!state||confirmationUI.isOpen()||sessionsView.isDeleting()||providerSorting.isActive())return;
  renderUpdateNotice();
@@ -153,8 +153,11 @@ async function doSync(c){if(!await confirmAction(`接管 ${names[c]} 配置？`,
 async function restore(c){if(!await confirmAction(`恢复 ${names[c]} 原配置？`,'恢复首次接管前的网关受管字段，保留后来修改的其他设置。遇到受管字段冲突会再次确认。'))return;const result=await api('restore',c);if(result.cancelled)return;toast(result.message||'原配置已恢复，请重启客户端');await refresh();}
 document.addEventListener('click',e=>{const b=eventElement(e)?.closest<HTMLButtonElement>('[data-action]');if(!b||b.disabled)return;action(async()=>{switch(b.dataset.action){
  case 'page':if(b.dataset.logScope==='all')globalLogsView.resetFilters();navigate(b.dataset.page);await refresh();break;
+ case 'provider-first':providersView.goToPage(1);render();break;
  case 'provider-prev':providersView.movePage(-1);render();break;
+ case 'provider-page':providersView.goToPage(Number(b.dataset.providerPageNum));render();break;
  case 'provider-next':providersView.movePage(1);render();break;
+ case 'provider-last':providersView.goToPage(Number.MAX_SAFE_INTEGER);render();break;
  case 'test-provider':case 'test-providers':{const ids=b.dataset.action==='test-provider'?[b.dataset.id]:providersView.selection();b.disabled=true;const result=await api('checkProviders',ids);await refresh();const succeeded=result.filter(item=>item.status==='success').length,failed=result.filter(item=>item.status==='error').length;toast('连通性测试完成：可达 '+succeeded+' 个'+(failed?'，无法连通 '+failed+' 个':''),!!failed);break;}
  case 'menu-up':settingsView.move(b.dataset.menuId,-1);render();break;case 'menu-down':settingsView.move(b.dataset.menuId,1);render();break;case 'menu-default':settingsView.reset();render();break;
  case 'save-menu-order':await api('saveMenuOrder',settingsView.payload());settingsView.saved();await refresh();toast('菜单顺序已保存');break;

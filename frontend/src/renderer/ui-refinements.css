@@ -73,9 +73,6 @@ body[data-page='sessions'] .session-table td.session-check-column { vertical-ali
 body[data-page='sessions'] .session-table td.session-check-column input { display:block; width:16px; height:16px; margin:0 auto; }
 body[data-page='sessions'] .session-title { align-items:center; min-height:22px; margin:0; }
 body[data-page='sessions'] .session-title strong { line-height:1.65; }
-body[data-page='sessions'] .session-pagination { display:flex; align-items:center; flex-wrap:wrap; gap:10px; padding:10px 14px; }
-body[data-page='sessions'] .session-pagination > span:first-child { margin-right:auto; color:#8192b2; font-size:12px; }
-body[data-page='sessions'] #session-page-size-trigger { width:115px; height:34px; padding:6px 10px; font-size:12px; }
 
 /* Usage details and rows live in a single vertical scroll container. */
 body[data-page='usage'] .usage-scroll { flex:1 1 0; min-height:0; overflow-y:auto; overflow-x:hidden; padding-right:3px; scrollbar-width:thin; scrollbar-color:#c4d3ee transparent; }
@@ -121,8 +118,6 @@ body[data-page='usage'] .usage-empty small { margin-top:6px; font-size:13px; }
 @media(max-width:1050px) {
  .date-field { gap:6px; }.date-range { gap:8px; padding:10px; }.date-trigger { gap:7px; padding:8px; font-size:12px; }
  .global-log-selection { gap:10px; padding:9px 12px; }
- body[data-page='sessions'] .session-pagination { gap:6px; }
- body[data-page='sessions'] .session-pagination > span:first-child { flex-basis:100%; }
  #file-choose-directory { padding-inline:10px; font-size:12px; }
 }
 @media(max-height:700px) {
@@ -308,3 +303,21 @@ body[data-page='global-logs'] .global-log-selection .danger { margin-left:auto; 
 body[data-page='usage'] .usage-chart-svg .usage-chart-hit,body[data-page='usage'] .usage-chart-svg .usage-chart-hit:hover { fill:transparent; }
 
 body[data-page='global-logs'] .log-model-cell .log-effort { text-align:left; padding:0 8px; border:0; }
+
+body[data-page] .pagination-bar { display:flex; flex:0 0 auto; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; min-height:58px; padding:10px 14px; border:0; border-top:1px solid #e5eaf1; border-radius:0; background:#fafbfd; color:#7b8ba0; font-size:12px; }
+body[data-page] .pagination-summary { margin:0; white-space:nowrap; }
+body[data-page] .pagination-refreshed { color:#a0acbb; font-size:11px; }
+body[data-page] .pagination-controls { display:flex; align-items:center; flex-wrap:wrap; gap:5px; margin-left:auto; }
+body[data-page] .pagination-controls .history-select-trigger { width:104px; min-width:104px; max-width:none; height:32px; min-height:32px; margin:0 5px 0 0; padding:6px 9px; border-radius:6px; font-size:12px; }
+body[data-page] .pagination-controls .pagination-arrow { width:28px; height:28px; padding:4px; border:1px solid #dce4ef; border-radius:6px; color:#75849a; font-size:18px; line-height:1; }
+body[data-page] .pagination-controls .pagination-page-number { display:inline-grid; place-items:center; width:28px; height:28px; padding:0; border:1px solid transparent; border-radius:6px; background:transparent; color:#64758d; font-size:12px; font-variant-numeric:tabular-nums; }
+body[data-page] .pagination-controls .pagination-page-number:hover:not(:disabled) { border-color:#dce4ef; background:#fff; color:#285dcf; }
+body[data-page] .pagination-controls .pagination-page-number.active { border-color:#d4e0f7; background:#edf3ff; color:#285dcf; font-weight:650; }
+body[data-page] .pagination-controls .pagination-gap { width:15px; color:#94a0b1; text-align:center; }
+@media(max-width:760px) {
+ body[data-page] .pagination-bar { gap:6px; padding-inline:10px; }
+ body[data-page] .pagination-refreshed { display:none; }
+ body[data-page] .pagination-controls { gap:3px; }
+ body[data-page] .pagination-controls .history-select-trigger { width:92px; min-width:92px; margin-right:2px; }
+ body[data-page] .pagination-controls .pagination-page-number,body[data-page] .pagination-controls .pagination-arrow { width:26px; height:26px; }
+}

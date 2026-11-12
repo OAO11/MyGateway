@@ -282,12 +282,6 @@ body[data-page='clients'] .client-app .client-config .config-path { margin-top: 
 #model-plaza .plaza-levels, #model-plaza .plaza-protocols { display: flex; flex-wrap: wrap; gap: 5px; }
 #model-plaza .plaza-levels > span, #model-plaza .plaza-protocols > span { padding: 2px 7px; border: 1px solid #e3ebfa; border-radius: 6px; background: #f4f7fd; color: #617da6; font: 12px/1.6 "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; }
 #model-plaza .plaza-protocols > span { color: #5276b6; background: #eff4ff; border-color: #dde7fb; }
-#model-plaza .plaza-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; min-height: 66px; padding: 13px 20px; border-top: 1px solid #e6edf9; color: #6d83a9; font-size: 13px; }
-#model-plaza .plaza-pagination > span { margin-right: auto; }
-#model-plaza #plaza-page-size-trigger { width: 126px; min-height: 36px; border-radius: 10px; font-size: 13px; }
-#model-plaza .plaza-pager { display: flex; align-items: center; gap: 9px; font-variant-numeric: tabular-nums; }
-#model-plaza .plaza-pager > button { width: 30px; height: 34px; color: #7a91bd; font-size: 24px; }
-#model-plaza #plaza-page { width: 46px; height: 36px; padding: 6px 4px; border: 1px solid #aac1f8; border-radius: 10px; background: #fafdff; color: #3568eb; text-align: center; }
 #model-plaza .plaza-list-panel .plaza-empty { min-height: 270px; border: 0; border-radius: 0; background: transparent; }
 .plaza-column-menu { padding: 13px; border: 1px solid #dce6fc; border-radius: 13px; background: #fcfdff; color: #5d739d; box-shadow: 0 12px 30px #244ba62b; font: 13px/1.6 "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; overflow-y: auto; }
 .plaza-column-menu::backdrop { background: transparent; }
@@ -299,7 +293,7 @@ body[data-page='clients'] .client-app .client-config .config-path { margin-top: 
 .plaza-column-options input { width: 15px; height: 15px; margin: 0; accent-color: #386bff; }
 .plaza-column-menu > button { width: 100%; margin-top: 8px; padding: 8px 7px 2px; border: 0; border-top: 1px solid #e5ecfa; background: transparent; color: #5275b2; font: inherit; text-align: left; }
 @media(max-width:1050px) {
- #model-plaza .plaza-list-toolbar, #model-plaza .plaza-pagination { padding-inline: 15px; }
+ #model-plaza .plaza-list-toolbar { padding-inline: 15px; }
  #model-plaza .plaza-list-actions { gap: 10px; }
 }
 

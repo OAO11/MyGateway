@@ -54,6 +54,8 @@ func (u *UsageDB) Query(in M) (M, error) {
 	}
 	summary := M{}
 	groups := map[string]M{}
+	providerRanks := map[string]M{}
+	modelRanks := map[string]M{}
 	providerOptions := map[string]M{}
 	modelOptions, statusOptions := map[string]bool{}, map[int]bool{}
 	var firstTime, lastTime, historyFirst int64
@@ -73,6 +75,32 @@ func (u *UsageDB) Query(in M) (M, error) {
 			return nil, e
 		}
 		mergeUsageAggregate(summary, row)
+		providerRankRows, e := queryMaps(db, "SELECT providerId,substr(MAX(printf('%020d',seq)||provider),21) AS provider,MAX(seq) AS latestSeq,"+aggregate+" FROM usage_requests"+where+" GROUP BY providerId", args...)
+		if e != nil {
+			return nil, e
+		}
+		for _, r := range providerRankRows {
+			key := str(r["providerId"])
+			dst := providerRanks[key]
+			if dst == nil {
+				dst = M{"providerId": r["providerId"]}
+				providerRanks[key] = dst
+			}
+			mergeUsageAggregate(dst, r)
+		}
+		modelRankRows, e := queryMaps(db, "SELECT model,"+aggregate+" FROM usage_requests"+where+" GROUP BY model", args...)
+		if e != nil {
+			return nil, e
+		}
+		for _, r := range modelRankRows {
+			key := str(r["model"])
+			dst := modelRanks[key]
+			if dst == nil {
+				dst = M{"model": r["model"]}
+				modelRanks[key] = dst
+			}
+			mergeUsageAggregate(dst, r)
+		}
 		if num(row["requests"]) > 0 {
 			f, l := int64(num(row["first"])), int64(num(row["last"]))
 			if firstTime == 0 || f < firstTime {
@@ -267,8 +295,30 @@ func (u *UsageDB) Query(in M) (M, error) {
 	if historyFirst > 0 {
 		historyFirstValue = historyFirst
 	}
-	return M{"summary": summary, "rows": rows, "chart": chartRows, "bucket": bucket, "timeZone": time.Local.String(), "counts": M{"requests": summary["requests"], "providers": len(countsProviders), "models": len(countsModels)}, "totalRows": total, "page": q.Page, "pageSize": q.PageSize, "pageCount": pages, "snapshot": q.Snapshot, "options": M{"providers": providers, "models": models, "statuses": statuses}, "history": M{"total": historyTotal, "first": historyFirstValue, "retention": "all", "storage": "sqlite-chunks", "chunks": len(u.chunks)}, "refreshedAt": Now()}, nil
+	return M{"summary": summary, "rows": rows, "chart": chartRows, "bucket": bucket, "timeZone": time.Local.String(), "counts": M{"requests": summary["requests"], "providers": len(countsProviders), "models": len(countsModels)}, "totalRows": total, "page": q.Page, "pageSize": q.PageSize, "pageCount": pages, "snapshot": q.Snapshot, "options": M{"providers": providers, "models": models, "statuses": statuses}, "topProviders": topUsageRanks(providerRanks, "provider", 5), "topModels": topUsageRanks(modelRanks, "model", 5), "history": M{"total": historyTotal, "first": historyFirstValue, "retention": "all", "storage": "sqlite-chunks", "chunks": len(u.chunks)}, "refreshedAt": Now()}, nil
 }
+
+func topUsageRanks(groups map[string]M, label string, limit int) []M {
+	rows := make([]M, 0, len(groups))
+	for _, group := range groups {
+		if group["totalTokens"] == nil || num(group["knownUsage"]) == 0 {
+			continue
+		}
+		rows = append(rows, M{label: group[label], "totalTokens": group["totalTokens"], "knownUsage": group["knownUsage"]})
+	}
+	slices.SortFunc(rows, func(a, b M) int {
+		av, bv := num(a["totalTokens"]), num(b["totalTokens"])
+		if av > bv {
+			return -1
+		}
+		if av < bv {
+			return 1
+		}
+		return strings.Compare(str(a[label]), str(b[label]))
+	})
+	return rows[:min(len(rows), limit)]
+}
+
 func fillChart(rows []M, start, end time.Time, bucket string) []M {
 	start = start.In(time.Local)
 	switch bucket {

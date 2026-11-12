@@ -16,12 +16,12 @@ test('provider list defaults to eight rows and offers all requested page sizes',
 test('page sizes and navigation bound the displayed rows',()=>{
  const {view,rows,change}=fixture(70);
  for(const size of [4,8,16,32,64]){change('provider-page-size',String(size));assert.equal(rows().length,size);view.movePage(1);assert.equal(rows()[0],'p'+(size+1));}
- change('provider-page-number','999');assert.equal(rows().at(-1),'p70');view.movePage(1);assert.equal(rows().at(-1),'p70');
- change('provider-page-number','-3');assert.equal(rows()[0],'p1');view.movePage(-1);assert.equal(rows()[0],'p1');
- change('provider-page-size','NaN');change('provider-page-number','NaN');assert.equal(rows().length,64);
+ view.goToPage(999);assert.equal(rows().at(-1),'p70');view.movePage(1);assert.equal(rows().at(-1),'p70');
+ view.goToPage(-3);assert.equal(rows()[0],'p1');view.movePage(-1);assert.equal(rows()[0],'p1');
+ change('provider-page-size','NaN');view.goToPage(Number.NaN);assert.equal(rows().length,64);
 });
 test('search and page size changes reset the page; deleting the final page clamps it',()=>{
- const {state,view,rows,change}=fixture();change('provider-page-size','4');change('provider-page-number','5');assert.deepEqual(rows(),['p17','p18','p19']);
+ const {state,view,rows,change}=fixture();change('provider-page-size','4');view.goToPage(5);assert.deepEqual(rows(),['p17','p18','p19']);
  state.providers=state.providers.slice(0,16);assert.deepEqual(rows(),['p13','p14','p15','p16']);
  view.search('Provider 1');assert.deepEqual(rows(),['p1','p10','p11','p12']);
  view.movePage(1);change('provider-page-size','8');assert.equal(rows()[0],'p1');
