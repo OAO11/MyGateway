@@ -60,7 +60,9 @@ type ConfigSync struct {
 }
 
 func NewConfigSync(dir string, paths ClientPaths, codec Codec) *ConfigSync {
-	return &ConfigSync{Dir: filepath.Join(dir, "backups"), Paths: paths, codec: codec}
+	s := &ConfigSync{Dir: filepath.Join(dir, "backups"), Paths: paths, codec: codec}
+	s.cleanupSafetyBackups()
+	return s
 }
 func digest(b []byte) string {
 	if b == nil {
@@ -551,6 +553,8 @@ func (s *ConfigSync) Execute(plan *ConfigPlan, expected string, force bool) (M, 
 	if e = AtomicWrite(filepath.Join(s.Dir, "safety", plan.Client+"-"+ID("")+".json"), saveBytes); e != nil {
 		return nil, e
 	}
+	// Run after commit or rollback, while the sync lock is still held.
+	defer s.cleanupSafetyBackups()
 	journalBytes, _ := json.MarshalIndent(journal, "", "  ")
 	pending := s.journalPath(plan.Client) + ".pending"
 	if e = AtomicWrite(pending, journalBytes); e != nil {
