@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createOverviewView} from '../src/renderer/overview-view.ts';
-import {createClientApplicationsView} from '../src/renderer/client-applications-view.ts';
+import {createOverviewView} from '../src/features/workbench/overview-view.ts';
+import {createClientApplicationsView} from '../src/features/clients/client-applications-view.ts';
 import {CLIENT_IDS} from '../src/core/client-registry.ts';
 
 const esc=value=>String(value??'');

@@ -2,7 +2,7 @@ import {query, queryAll} from "../dom.ts";
 import {mountSelect}from'./history-select.ts';
 import {mountModelRequestPicker}from'./model-request-picker.ts';
 import {createReasoningEditor}from'./reasoning-editor.ts';
-import {autoCompactionHint,claudeCompactionPreviewModels}from'./context-compaction-view.ts';
+import {autoCompactionHint,claudeCompactionPreviewModels}from'../features/clients/context-compaction-view.ts';
 import {prepareModelLimits,effectiveLimits,limitSources,limitSourceInfo,upstreamLimitFields,applyOfficialDefaults}from'../core/model-limits.ts';
 import {modelMetadata,normalizeModelSettings,applyRelayPreset,formatTokens,reasoningSummary}from'../core/model-metadata.ts';
 import {OFFICIAL_MODELS,findOfficialModel}from'../core/official-models.ts';

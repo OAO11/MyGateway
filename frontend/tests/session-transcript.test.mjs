@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createSessionTranscriptView,transcriptItems,transcriptText} from '../src/renderer/session-transcript-view.ts';
-import {createSessionsView} from '../src/renderer/sessions-view.ts';
+import {createSessionTranscriptView,transcriptItems,transcriptText} from '../src/features/sessions/session-transcript-view.ts';
+import {createSessionsView} from '../src/features/sessions/sessions-view.ts';
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const session={key:'codex:one',client:'codex',id:'one',title:'测试会话',directory:'D:\\Projects',directoryKey:'d:\\projects',updatedAt:'2026-11-10T03:00:00Z',resumable:true};
 const result=(entries=[],extra={})=>({session,entries,hasMore:false,nextCursor:'',warnings:[],...extra});

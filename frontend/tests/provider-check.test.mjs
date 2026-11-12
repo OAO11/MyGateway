@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createProvidersView} from '../src/renderer/providers-view.ts';
+import {createProvidersView} from '../src/features/providers/providers-view.ts';
 
 const esc=value=>String(value??'');
 const html=state=>createProvidersView({getState:()=>state,esc,icon:()=>'',heading:()=>'',empty:()=>''}).render();

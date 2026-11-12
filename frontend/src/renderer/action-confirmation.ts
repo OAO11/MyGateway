@@ -1,6 +1,6 @@
 import {query, queryAll} from "../dom.ts";
 import {mountFilePicker} from './file-picker.ts';
-import {clientIcon,clientNames} from './client-icons.ts';
+import {clientIcon,clientNames} from '../features/clients/client-icons.ts';
 export function mountActionConfirmation({onClosed=()=>{}}={}){
  const dialog=query('#action-dialog'),$=id=>dialog.querySelector(id);let current=null,request=0;
  const files=mountFilePicker(dialog,{getCurrent:()=>current});

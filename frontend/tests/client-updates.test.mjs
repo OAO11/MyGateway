@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createClientApplicationsView,clientManagementBusy} from '../src/renderer/client-applications-view.ts';
-import {createClientUpdateController} from '../src/renderer/client-update-controller.ts';
+import {createClientApplicationsView,clientManagementBusy} from '../src/features/clients/client-applications-view.ts';
+import {createClientUpdateController} from '../src/features/clients/client-update-controller.ts';
 import {clientUpdating} from '../src/core/client-update-state.ts';
-import {clientUpdateView} from '../src/renderer/client-update-view.ts';
+import {clientUpdateView} from '../src/features/clients/client-update-view.ts';
 
 function snapshot(status='updating'){
  return {clientsDetected:{codex:{installed:true,version:'1.0.0',path:'fixture/codex.cmd'}},clientInstallations:{codex:{canUninstall:true}},clientOperations:{codex:{status}},clientUpdates:{codex:{status:'available',latestVersion:'1.1.0',canUpdate:true}},clientUpdateBatch:{},paths:{codex:'fixture/config'},syncStatus:{}};

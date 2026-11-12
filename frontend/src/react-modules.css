@@ -1,0 +1,20 @@
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "./app";
+@source "./components";
+@source "./features";
+@source not "./renderer";
+@source not "../index.html";
+
+.react-page-root {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+
+.legacy-page-content {
+  display: contents;
+}

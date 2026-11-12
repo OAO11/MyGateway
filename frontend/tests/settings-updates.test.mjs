@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createSettingsView} from '../src/renderer/settings-view.ts';
+import {createSettingsView} from '../src/features/settings/settings-view.ts';
 
 function settings(status='checking',hasToken=false){
  const state={runtime:{port:17890,dataDir:'test-data'},appUpdates:{hasToken},appUpdate:{status,supported:true},backups:[]};
@@ -114,7 +114,7 @@ test('program updates and runtime upgrades show the selected package type',()=>{
 
 
 test('background updates are announced outside settings without opening a modal',async()=>{
- const {renderAppUpdateNotice}=await import('../src/renderer/app-update-view.ts');
+const {renderAppUpdateNotice}=await import('../src/features/settings/app-update-view.ts');
  const {backgroundViewKey}=await import('../src/renderer/refresh-controller.ts');
  const before={runtime:{},appUpdate:{supported:true,status:'current',available:false,showNotice:false}};
  const after={...before,appUpdate:{supported:true,status:'available',available:true,showNotice:true,latestVersion:'0.4.27'}};

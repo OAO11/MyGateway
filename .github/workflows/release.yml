@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing version tag, for example v0.4.36'
+        description: 'Existing version tag, for example v0.4.37'
         required: true
         type: string
 
@@ -210,6 +210,8 @@ jobs:
           $notes = @(
             '## Changes',
             '',
+            '- Modularize the desktop frontend by menu, introduce React-managed navigation and page modules, and adopt Tailwind utilities plus shadcn-style primitives while retaining the existing UI, Wails IPC and EXE workflow.',
+            '- Split backend IPC dispatch by feature domain without changing the public Wails method contract.',
             '- Keep only the newest five encrypted client configuration history snapshots across all clients, pruning on startup and after saves. Preserve original restore baselines and pending recovery transactions.',
             '- Use shared pagination with 10, 20, 50, 100 or 200 rows per page across every paginated view, including providers.',
             '- Collapse expanded client configuration panels when leaving the Clients menu; returning starts collapsed while unsaved routing drafts remain available.',
@@ -217,7 +219,7 @@ jobs:
             '- Add Top 5 provider and model token-usage rankings to Usage Statistics; rankings follow the active date and filter selections.',
             '- Set Global Logs to Today by default and align its date-range picker options with Usage Statistics.',
             '',
-            'From v0.4.18 or later, use Settings > Application updates to download the small program ZIP and restart into v0.4.36. Providers, custom scripts, usage statistics, logs, databases and encryption keys are preserved.',
+            "From v0.4.18 or later, use Settings > Application updates to download the small program ZIP and restart into v$version. Providers, custom scripts, usage statistics, logs, databases and encryption keys are preserved.",
             '',
             'For v0.4.17 or earlier, install the full Setup into the original directory once. Do not uninstall first. Release assets include Setup, the program update ZIP, latest.json and SHA256SUMS.txt.'
           )

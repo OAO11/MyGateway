@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createClientApplicationsView} from '../src/renderer/client-applications-view.ts';
+import {createClientApplicationsView} from '../src/features/clients/client-applications-view.ts';
 
 function fixture(){
  const elements=['codex','claude'].map(client=>({dataset:{clientConfig:client},open:true}));

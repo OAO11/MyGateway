@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createGlobalLogsView} from '../src/renderer/global-logs-view.ts';
+import {createGlobalLogsView} from '../src/features/logs/global-logs-view.ts';
 
 test('global logs query defaults to today with local date boundaries',async()=>{
  const requests=[];

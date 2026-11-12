@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {saveClientRouting} from '../src/renderer/client-save-controller.ts';
-import {createClientRoutingView} from '../src/renderer/client-routing-view.ts';
+import {saveClientRouting} from '../src/features/clients/client-save-controller.ts';
+import {createClientRoutingView} from '../src/features/clients/client-routing-view.ts';
 
 function fixture(result={autoSync:[{client:'codex',status:'success'}]}){
  const events=[];

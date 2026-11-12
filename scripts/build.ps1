@@ -7,6 +7,8 @@ function Invoke-Checked([string]$Executable,[string[]]$Arguments) {
  if ($LASTEXITCODE -ne 0) { throw "$Executable failed with exit code $LASTEXITCODE" }
 }
 New-Item -ItemType Directory -Force build\bin\runtime,build\cache,release | Out-Null
+$version = (Get-Content -LiteralPath frontend/package.json -Raw | ConvertFrom-Json).version
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid frontend package version' }
 Invoke-Checked 'npm.cmd' @('ci','--prefix','frontend','--no-audit','--no-fund')
 Invoke-Checked 'npm.cmd' @('test','--prefix','frontend')
 Invoke-Checked 'npm.cmd' @('run','build','--prefix','frontend')
@@ -33,7 +35,7 @@ Copy-Item -LiteralPath LICENSE,README.md -Destination build\bin
 & (Join-Path $PSScriptRoot 'prepare-webview2.ps1')
 Invoke-Checked 'node' @('scripts/third-party-notices.mjs')
 $exeInfo = (Get-Item -LiteralPath build\bin\MyGateway.exe).VersionInfo
-if ($exeInfo.FileVersion -ne '0.4.36.0') { throw 'EXE version resource verification failed' }
+if ($exeInfo.FileVersion -ne "$version.0") { throw 'EXE version resource verification failed' }
 if ($Setup) {
  if (-not $NsisPath) {
   $nsisCommand = Get-Command makensis -ErrorAction SilentlyContinue
@@ -44,8 +46,7 @@ if ($Setup) {
   }
  }
  if (-not $NsisPath -or -not (Test-Path -LiteralPath $NsisPath)) { throw 'NSIS 3 not found; supply -NsisPath' }
- Invoke-Checked $NsisPath @('/INPUTCHARSET','UTF8','/V2','packaging/windows/installer.nsi')
- $setupFile = Join-Path $buildRoot 'release\My-Gateway-Setup-0.4.36-win-x64.exe'
- & (Join-Path $PSScriptRoot 'build-update.ps1') -Version '0.4.36'
+ Invoke-Checked $NsisPath @("/DVERSION=$version",'/INPUTCHARSET','UTF8','/V2','packaging/windows/installer.nsi')
+ & (Join-Path $PSScriptRoot 'build-update.ps1') -Version $version
 }
 Write-Output "Built: $buildRoot\build\bin\MyGateway.exe"

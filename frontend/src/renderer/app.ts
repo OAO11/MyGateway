@@ -1,30 +1,31 @@
-import {saveClientRouting} from './client-save-controller.ts';
+import {saveClientRouting} from '../features/clients/client-save-controller.ts';
 import {createRefreshController,backgroundViewKey} from './refresh-controller.ts';
 import './session-transcript.css';
-import {appUpdateBusy,renderAppUpdateNotice} from './app-update-view.ts';
+import {appUpdateBusy,renderAppUpdateNotice} from '../features/settings/app-update-view.ts';
 import type {GatewayMethod, MethodResult, AppSnapshot} from "../contracts.ts";
 import {eventElement, formField} from "../dom.ts";
 import {query, queryAll} from "../dom.ts";
 import {createHistorySelects} from './history-select.ts';
 const providerSelects=createHistorySelects();
 import {mountCodeEditor} from './code-editor.ts';
-import {createClientApplicationsView}from'./client-applications-view.ts';
-import {createClientUpdateController} from './client-update-controller.ts';
-import{createModelPlazaView}from'./model-plaza-view.ts';
-import{createSettingsView}from'./settings-view.ts';import{createProvidersView}from'./providers-view.ts';import{normalizeMenuOrder}from'../core/preferences.ts';
+import {createClientApplicationsView}from'../features/clients/client-applications-view.ts';
+import {createClientUpdateController} from '../features/clients/client-update-controller.ts';
+import{createModelPlazaView}from'../features/models/model-plaza-view.ts';
+import{createSettingsView}from'../features/settings/settings-view.ts';import{createProvidersView}from'../features/providers/providers-view.ts';
 import {CLIENT_LABELS,visibleClientIds}from'../core/client-registry.ts';
-import {mountProviderSorting} from './provider-sorting.ts';
-import{createGlobalLogsView}from'./global-logs-view.ts';
-import {createClientRoutingView}from'./client-routing-view.ts';
+import {mountProviderSorting} from '../features/providers/provider-sorting.ts';
+import{createGlobalLogsView}from'../features/logs/global-logs-view.ts';
+import {createClientRoutingView}from'../features/clients/client-routing-view.ts';
 import {mountActionConfirmation}from'./action-confirmation.ts';
-import {createOverviewView} from './overview-view.ts';
-import {createScriptsView}from'./scripts-view.ts';
-import {createUsageView}from'./usage-view.ts';
-import {clientIcon}from'./client-icons.ts';
-import {createSessionsView}from'./sessions-view.ts';
+import {createOverviewView} from '../features/workbench/overview-view.ts';
+import {createScriptsView}from'../features/scripts/scripts-view.ts';
+import {createUsageView}from'../features/usage/usage-view.ts';
+import {clientIcon}from'../features/clients/client-icons.ts';
+import {createSessionsView}from'../features/sessions/sessions-view.ts';
 import {clientReadiness}from'../core/client-readiness.ts';
 import {createModelEditor}from'./model-editor.ts';
 import { prepareModelLimits, effectiveLimits } from '../core/model-limits.ts';
+import { mountReactModules, type ReactModules } from '../app/react-modules.tsx';
 const icons={
  'arrow-left':'<path d="M19 12H5m7-7-7 7 7 7"/>',
  'arrow-down':'<path d="M12 5v14m-7-7 7 7 7-7"/>',
@@ -86,7 +87,6 @@ function clientLogo(c){return `<span class="client-logo ${c}">${clientIcon(c)}</
 function empty(title,desc,button=false){return `<div class="empty"><div class="empty-art"><img src="/assets/ui/provider-empty.png" alt=""></div><h3>${title}</h3><p>${desc}</p>${button?`<button class="button secondary" data-action="add">${icon('plus')}添加第一个供应商</button>`:''}</div>`;}
 function heading(title,desc,buttons=''){return `<div class="page-heading">${title==='客户端'?`<span class="heading-emblem">${icon('plug')}</span>`:''}<div><h1>${title}</h1><p>${desc}</p></div><div class="heading-actions">${buttons}</div></div>`;}
 const providersView=createProvidersView({getState:()=>state,esc,icon,heading,empty});
-const providerSorting=mountProviderSorting({root:query('#content'),getOrder:()=>state.providers.map(provider=>provider.id),save:order=>api('saveProviderOrder',order),onSaved:()=>toast('供应商顺序已保存'),onError:error=>toast(error.message,true),onSettled:()=>refresh(),onCancel:()=>render()});
 const clientUpdates=createClientUpdateController({getState:()=>state,invoke:api,refresh:()=>refresh(),onChange:()=>render(),onNotice:toast});
 const overviewView=createOverviewView({getState:()=>clientUpdates.snapshot(),esc,icon,clientLogo,syncBadge});
 function overview(){return overviewView.render();}
@@ -97,26 +97,28 @@ const clientApplications=createClientApplicationsView({getState:()=>clientUpdate
 function clientsPage(){return heading('客户端','管理本机客户端的安装、版本与模型接入。')+clientApplications.render();}
 const settingsView=createSettingsView({getState:()=>state,esc,heading,names,visibleClientIds,icon});
 function settingsPage(){return settingsView.render();}
+const reactModules:ReactModules=mountReactModules({activePage:page,providerCount:0,menuOrder:undefined},target=>action(async()=>{navigate(target);await refresh();}));
+const providerSorting=mountProviderSorting({root:query('#content')!,getOrder:()=>state.providers.map(provider=>provider.id),save:order=>api('saveProviderOrder',order),onSaved:()=>toast('供应商顺序已保存'),onError:error=>toast(error.message,true),onSettled:()=>refresh(),onCancel:()=>render()});
 function renderUpdateNotice(){
  const slot=$('#app-update-notice');if(!slot)return;
  const html=renderAppUpdateNotice(state?.appUpdate,esc,icon);
  slot.innerHTML=html;slot.hidden=!html;
 }
-function navigate(target){if(page===target)return;if(page==='clients')clientApplications.leave();if(target==='clients')clientRouting.scrollToTop();page=target;}
+function navigate(target){if(page===target)return;if(page==='clients')clientApplications.leave();if(target==='clients')clientRouting.scrollToTop();page=target;reactModules.update({activePage:page,providerCount:state?.providers.length??0,menuOrder:state?.menuOrder});}
 function render(){
  if(!state||confirmationUI.isOpen()||sessionsView.isDeleting()||providerSorting.isActive())return;
+ reactModules.update({activePage:page,providerCount:state.providers.length,menuOrder:state.menuOrder});
  renderUpdateNotice();
- const navigation=query('.sidebar nav');for(const id of normalizeMenuOrder(state.menuOrder)){const item=query('.nav[data-page="'+id+'"]');if(item)navigation.append(item);}
  const gatewayAddress=query('#gateway-address');if(gatewayAddress)gatewayAddress.textContent='本地网关 · 127.0.0.1:'+state.runtime.port;
- const content=$('#content');settingsView.captureControls();clientApplications.capture();clientRouting.capture();providersView.captureViewport(content);sessionsView.captureViewport(content);usageView.captureViewport(content);globalLogsView.captureViewport(content);scriptsView.captureViewport(content);modelPlazaView.captureViewport(content);document.body.dataset.page=page;content.dataset.page=page;content.classList.toggle('sessions-page',page==='sessions');content.classList.toggle('usage-page',page==='usage');content.classList.toggle('global-log-page',page==='global-logs');content.classList.toggle('scripts-page',page==='scripts');
- $('#breadcrumb').textContent=pageNames[page];$('#nav-count').textContent=String(state.providers.length);
- queryAll('.nav').forEach(n=>{const active=n.dataset.page===page;n.classList.toggle('active',active);if(active)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');});
+ const content=$('#content');settingsView.captureControls();clientApplications.capture();clientRouting.capture();providersView.captureViewport(content);sessionsView.captureViewport(content);usageView.captureViewport(content);globalLogsView.captureViewport(content);scriptsView.captureViewport(content);modelPlazaView.captureViewport(content);document.body.dataset.page=page;
+ $('#breadcrumb').textContent=pageNames[page];
  const toggle=$('#gateway-toggle');toggle.classList.toggle('is-running',state.runtime.running);toggle.classList.toggle('is-stopped',!state.runtime.running);toggle.setAttribute('aria-pressed',String(state.runtime.running));toggle.setAttribute('aria-label',state.runtime.running?'关闭本地网关':'开启本地网关');toggle.title=state.runtime.running?'关闭本地网关':'开启本地网关';
  $('#runtime').className='status-pill'+(state.runtime.running?'':' off');
  $('#runtime').innerHTML=`<span class="dot"></span>${state.runtime.running?'本地网关运行中':'网关已停止'}`;
  const notices=(state.runtime.lastError?`<div class="error-banner">${esc(state.runtime.lastError)}</div>`:'')+(['conflict','cleanup-pending'].includes(state.runtime.storage?.migration?.status)?`<div class="notice" role="status">${esc(state.runtime.storage.migration.message)}（详情见设置与备份）</div>`:'');
  // Session alerts share the bounded header; multiple warnings cannot squeeze the list out of the window.
- content.innerHTML=page==='sessions'?sessionsView.render(notices):page==='usage'?usageView.render(state.runtime.usage,notices):page==='global-logs'?globalLogsView.render(state.runtime.usage,notices):notices+({overview,providers:providersPage,models:()=>modelPlazaView.render(),clients:clientsPage,scripts:()=>scriptsView.render(),settings:settingsPage}[page]());
+ const markup=page==='sessions'?sessionsView.render(notices):page==='usage'?usageView.render(state.runtime.usage,notices):page==='global-logs'?globalLogsView.render(state.runtime.usage,notices):notices+({overview,providers:providersPage,models:()=>modelPlazaView.render(),clients:clientsPage,scripts:()=>scriptsView.render(),settings:settingsPage}[page]());
+ reactModules.update({activePage:page,providerCount:state.providers.length,menuOrder:state.menuOrder,pageMarkup:markup});
  hydrateIcons();settingsView.restoreControls(content,page==='settings');clientRouting.restore();if(page==='providers')providersView.restoreViewport(content);if(page==='sessions')sessionsView.restoreViewport(content);if(page==='usage')usageView.restoreViewport(content);if(page==='global-logs')globalLogsView.restoreViewport(content);if(page==='scripts')scriptsView.restoreViewport(content);if(page==='models')modelPlazaView.restoreViewport(content);
  renderedPage=page;renderedViewKey=backgroundViewKey(state,page);
 }
@@ -204,7 +206,6 @@ document.addEventListener('click',e=>{const b=eventElement(e)?.closest<HTMLButto
  case 'import':{const r=await api('importProviders');if(r.count)toast(`已导入 ${r.count} 个供应商`);await refresh();break;}
  case 'export':{const r=await api('exportProviders');if(!r.cancelled)toast('供应商模板已导出，不包含 Key');break;}
  }});});
-queryAll('.nav').forEach(b=>b.addEventListener('click',()=>action(async()=>{navigate(b.dataset.page);await refresh();})));
 $('#content').addEventListener('click',e=>{if(page==='sessions'&&(eventElement(e)?.closest<HTMLElement>('[data-transcript-action]')||eventElement(e)?.closest<HTMLElement>('[data-session-action]')||eventElement(e)?.closest<HTMLElement>('[data-session-directory]')))action(async()=>{try{await sessionsView.handle(e.target);}finally{if(page==='sessions')render();}});});
 $('#content').addEventListener('submit',e=>{if(eventElement(e)?.id==='plaza-filter-form'){e.preventDefault();modelPlazaView.search(eventElement(e)?.querySelector<HTMLInputElement>('#plaza-search').value);render();return;}if(eventElement(e)?.id!=='global-log-filter-form')return;e.preventDefault();action(async()=>{const pending=globalLogsView.search(eventElement(e)?.querySelector<HTMLInputElement>('#global-log-search').value);render();await pending;render();});});
 $('#content').addEventListener('click',e=>{if(page==='global-logs'&&eventElement(e)?.closest<HTMLElement>('[data-global-action]'))action(async()=>{const pending=globalLogsView.handle(e.target);render();if(await pending)render();});});

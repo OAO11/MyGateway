@@ -1,5 +1,5 @@
 import {query, queryAll} from "../dom.ts";
-import {PROXY_SCRIPT_TEMPLATE} from './scripts-view.ts';
+import {PROXY_SCRIPT_TEMPLATE} from '../features/scripts/scripts-view.ts';
 const escapeHtml = value => value.replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 // This is display-only tokenization. Source is never interpreted by the renderer.
 export function highlightJavaScript(source) {

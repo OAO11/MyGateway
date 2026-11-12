@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createSessionsView} from '../src/renderer/sessions-view.ts';
+import {createSessionsView} from '../src/features/sessions/sessions-view.ts';
 const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};};
 const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
 const session=(id,client='codex',directoryKey='project')=>({id,client,directoryKey,key:`${client}:${id}:${directoryKey}`,directory:directoryKey,title:`Title ${id}`,updatedAt:'2026-11-12T01:00:00Z'});

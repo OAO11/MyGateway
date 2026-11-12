@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createUsageView} from '../src/renderer/usage-view.ts';
+import {createUsageView} from '../src/features/usage/usage-view.ts';
 
 function fixture(response){
  const requests=[];

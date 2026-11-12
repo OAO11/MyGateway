@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createProvidersView} from '../src/renderer/providers-view.ts';
+import {createProvidersView} from '../src/features/providers/providers-view.ts';
 
 function fixture(count=19){
  const state={providers:Array.from({length:count},(_,i)=>({id:'p'+(i+1),name:'Provider '+(i+1),baseUrl:'https://example.test',enabled:true,protocols:['responses'],models:[]}))};
