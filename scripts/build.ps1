@@ -1,4 +1,4 @@
-param([switch]$Setup,[string]$NsisPath)
+param([switch]$Setup,[string]$NsisPath,[switch]$SkipNpmCi)
 $ErrorActionPreference = 'Stop'
 $buildRoot = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $buildRoot
@@ -9,7 +9,7 @@ function Invoke-Checked([string]$Executable,[string[]]$Arguments) {
 New-Item -ItemType Directory -Force build\bin\runtime,build\cache,release | Out-Null
 $version = (Get-Content -LiteralPath frontend/package.json -Raw | ConvertFrom-Json).version
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid frontend package version' }
-Invoke-Checked 'npm.cmd' @('ci','--prefix','frontend','--no-audit','--no-fund')
+if (-not $SkipNpmCi) { Invoke-Checked 'npm.cmd' @('ci','--prefix','frontend','--no-audit','--no-fund') }
 Invoke-Checked 'npm.cmd' @('test','--prefix','frontend')
 Invoke-Checked 'npm.cmd' @('run','build','--prefix','frontend')
 Invoke-Checked 'go' @('test','./...')

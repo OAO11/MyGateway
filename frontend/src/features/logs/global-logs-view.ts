@@ -83,7 +83,15 @@ export function createGlobalLogsView({api,esc,icon,toast,getState=()=>({})}){
  }
  async function handle(target){
   const button=target.closest('[data-global-action]');if(!button||button.disabled||loading||deleting)return false;const action=button.dataset.globalAction;
-  if(action==='advanced'){advanced=!advanced;return true;}
+  if(action==='advanced'){
+   advanced=!advanced;
+   const form=button.closest('#global-log-filter-form');
+   const panel=form?.querySelector('.global-log-filter-advanced');
+   if(panel)panel.hidden=!advanced;
+   button.setAttribute('aria-expanded',String(advanced));
+   button.innerHTML=`${advanced?'收起':'更多筛选'} <span>${advanced?'⌃':'⌄'}</span>`;
+   return false;
+  }
   if(action==='clear-selection'){selectedIds.clear();return true;}
   if(action==='delete-one'||action==='delete-selected'){
    const ids=action==='delete-one'?[button.dataset.logId]:[...selectedIds];if(!ids.length)return false;deleting=true;serial++;

@@ -18,3 +18,25 @@ test('global logs query defaults to today with local date boundaries',async()=>{
  assert.equal(requests[0].payload.from,localToday);
  assert.equal(requests[0].payload.to,localToday);
 });
+
+test('advanced filters toggle in place and stay open across view renders',async()=>{
+ const view=createGlobalLogsView({api:async()=>({rows:[],page:1,pageCount:1}),esc:String,icon:()=>'',toast:()=>{},getState:()=>({})});
+ const panel={hidden:true};
+ const attributes=new Map();
+ const button={
+  dataset:{globalAction:'advanced'},disabled:false,innerHTML:'',
+  closest:selector=>selector==='#global-log-filter-form'?{querySelector:()=>panel}:null,
+  setAttribute:(name,value)=>attributes.set(name,value),
+ };
+ const target={closest:()=>button};
+
+ assert.equal(await view.handle(target),false);
+ assert.equal(panel.hidden,false);
+ assert.equal(attributes.get('aria-expanded'),'true');
+ assert.doesNotMatch(view.render(),/global-log-filter-advanced\" hidden/);
+
+ assert.equal(await view.handle(target),false);
+ assert.equal(panel.hidden,true);
+ assert.equal(attributes.get('aria-expanded'),'false');
+ assert.match(view.render(),/global-log-filter-advanced\" hidden/);
+});

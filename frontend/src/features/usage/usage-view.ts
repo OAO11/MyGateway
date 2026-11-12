@@ -135,10 +135,10 @@ export function createUsageView({api,esc,icon,toast,storage}){
  async function handle(target){
   const b=target.closest('[data-usage-action]');if(!b||b.disabled)return false;
   const action=b.dataset.usageAction;
-  if(action==='columns'){columnsOpen=!columnsOpen;focusTarget='#usage-columns-toggle';return true;}
-  if(action==='reset-columns'){visibleColumns=new Set(requestColumns.map(column=>column.id));persistColumns(true);focusTarget='#usage-columns-toggle';return true;}
+  if(action==='columns'){columnsOpen=!columnsOpen;focusTarget='#usage-columns-toggle';return false;}
+  if(action==='reset-columns'){visibleColumns=new Set(requestColumns.map(column=>column.id));persistColumns(true);focusTarget='#usage-columns-toggle';return false;}
   if(loading)return false;
-  if(action==='chart'){chartMetric=b.dataset.usageMetric;return true;}
+  if(action==='chart'){chartMetric=b.dataset.usageMetric;return false;}
   if(action==='refresh'){filters.page=1;await refresh({reset:true});return true;}
   if(['first','previous','page','next','last'].includes(action)){filters.page=action==='first'?1:action==='last'?(data?.pageCount||1):action==='page'?Number(b.dataset.usagePage):filters.page+(action==='next'?1:-1);await refresh();return true;}
   if(action==='tab'){columnsOpen=false;filters.tab=b.dataset.usageTab;filters.page=1;await refresh();return true;}

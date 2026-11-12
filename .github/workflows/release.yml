@@ -218,6 +218,7 @@ jobs:
             '- Reuse one pagination control across the desktop UI, standardizing page navigation and page-size selection.',
             '- Add Top 5 provider and model token-usage rankings to Usage Statistics; rankings follow the active date and filter selections.',
             '- Set Global Logs to Today by default and align its date-range picker options with Usage Statistics.',
+            '- Defer background page renders until pointer interactions finish; toggle Global Logs advanced filters in place and avoid duplicate Usage view renders.',
             '',
             "From v0.4.18 or later, use Settings > Application updates to download the small program ZIP and restart into v$version. Providers, custom scripts, usage statistics, logs, databases and encryption keys are preserved.",
             '',

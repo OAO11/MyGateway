@@ -1,5 +1,6 @@
 import {saveClientRouting} from '../features/clients/client-save-controller.ts';
 import {createRefreshController,backgroundViewKey} from './refresh-controller.ts';
+import {createPointerRenderGate} from './pointer-render-gate.ts';
 import './session-transcript.css';
 import {appUpdateBusy,renderAppUpdateNotice} from '../features/settings/app-update-view.ts';
 import type {GatewayMethod, MethodResult, AppSnapshot} from "../contracts.ts";
@@ -105,7 +106,7 @@ function renderUpdateNotice(){
  slot.innerHTML=html;slot.hidden=!html;
 }
 function navigate(target){if(page===target)return;if(page==='clients')clientApplications.leave();if(target==='clients')clientRouting.scrollToTop();page=target;reactModules.update({activePage:page,providerCount:state?.providers.length??0,menuOrder:state?.menuOrder});}
-function render(){
+function renderNow(){
  if(!state||confirmationUI.isOpen()||sessionsView.isDeleting()||providerSorting.isActive())return;
  reactModules.update({activePage:page,providerCount:state.providers.length,menuOrder:state.menuOrder});
  renderUpdateNotice();
@@ -122,6 +123,8 @@ function render(){
  hydrateIcons();settingsView.restoreControls(content,page==='settings');clientRouting.restore();if(page==='providers')providersView.restoreViewport(content);if(page==='sessions')sessionsView.restoreViewport(content);if(page==='usage')usageView.restoreViewport(content);if(page==='global-logs')globalLogsView.restoreViewport(content);if(page==='scripts')scriptsView.restoreViewport(content);if(page==='models')modelPlazaView.restoreViewport(content);
  renderedPage=page;renderedViewKey=backgroundViewKey(state,page);
 }
+const pointerRenderGate=createPointerRenderGate(renderNow);
+function render(){pointerRenderGate.request();}
 const refreshController=createRefreshController({refresh:refreshCurrent,onError:error=>toast(error.message,true),isHidden:()=>document.hidden});
 function refresh(options={}){return refreshController.run(options);}
 async function refreshCurrent({live=false}={}){
@@ -208,7 +211,7 @@ document.addEventListener('click',e=>{const b=eventElement(e)?.closest<HTMLButto
  }});});
 $('#content').addEventListener('click',e=>{if(page==='sessions'&&(eventElement(e)?.closest<HTMLElement>('[data-transcript-action]')||eventElement(e)?.closest<HTMLElement>('[data-session-action]')||eventElement(e)?.closest<HTMLElement>('[data-session-directory]')))action(async()=>{try{await sessionsView.handle(e.target);}finally{if(page==='sessions')render();}});});
 $('#content').addEventListener('submit',e=>{if(eventElement(e)?.id==='plaza-filter-form'){e.preventDefault();modelPlazaView.search(eventElement(e)?.querySelector<HTMLInputElement>('#plaza-search').value);render();return;}if(eventElement(e)?.id!=='global-log-filter-form')return;e.preventDefault();action(async()=>{const pending=globalLogsView.search(eventElement(e)?.querySelector<HTMLInputElement>('#global-log-search').value);render();await pending;render();});});
-$('#content').addEventListener('click',e=>{if(page==='global-logs'&&eventElement(e)?.closest<HTMLElement>('[data-global-action]'))action(async()=>{const pending=globalLogsView.handle(e.target);render();if(await pending)render();});});
+$('#content').addEventListener('click',e=>{const button=page==='global-logs'&&eventElement(e)?.closest<HTMLElement>('[data-global-action]');if(!button)return;if(button.dataset.globalAction==='advanced'){void globalLogsView.handle(e.target);return;}action(async()=>{const pending=globalLogsView.handle(e.target);render();if(await pending)render();});});
 document.addEventListener('pointerdown',e=>{if(page==='usage')usageView.dismissColumns(e.target,$('#content'));if(page==='models')modelPlazaView.dismissColumns(e.target,$('#content'));});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&((page==='usage'&&usageView.escapeColumns())||(page==='models'&&modelPlazaView.escapeColumns()))){e.preventDefault();render();}});
 $('#content').addEventListener('click',e=>{if(page==='usage'&&eventElement(e)?.closest<HTMLElement>('[data-usage-action]'))action(async()=>{const pending=usageView.handle(e.target);render();if(await pending)render();});});
@@ -222,6 +225,10 @@ const modelEditor=createModelEditor({getDraft:()=>draft,getState:()=>state,readD
 $('#provider-form').onsubmit=async e=>{e.preventDefault();$('#save-provider').disabled=true;$('#form-error').textContent='';try{const result=await api('saveProvider',readDraft());closeProvider();toast('供应商已保存；请在客户端页选择需要的模型');}catch(e){$('#form-error').textContent=e.message;}finally{$('#save-provider').disabled=false;}};
 window.gateway.onChange(()=>refreshController.notify());
 document.addEventListener('visibilitychange',()=>refreshController.visibilityChanged());
+document.addEventListener('pointerdown',event=>pointerRenderGate.pointerDown(event.pointerId),true);
+window.addEventListener('pointerup',event=>pointerRenderGate.pointerUp(event.pointerId),true);
+window.addEventListener('pointercancel',event=>pointerRenderGate.pointerUp(event.pointerId),true);
+window.addEventListener('blur',()=>pointerRenderGate.cancelAll());
 window.addEventListener('pagehide',()=>refreshController.dispose());
 $('#content').addEventListener('toggle',event=>{if(page==='sessions')sessionsView.toggle(event.target);},true);
 const confirmationUI=mountActionConfirmation({onClosed:()=>{render();refresh().catch(e=>toast(e.message,true));}});
