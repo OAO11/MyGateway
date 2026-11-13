@@ -1,4 +1,6 @@
 import {saveClientRouting} from '../features/clients/client-save-controller.ts';
+import {clientPageMarkupForNavigation} from '../features/clients/client-page-navigation.ts';
+import {clientSyncBadge} from '../features/clients/client-sync-badge.ts';
 import {createRefreshController,backgroundViewKey} from './refresh-controller.ts';
 import {createPointerRenderGate} from './pointer-render-gate.ts';
 import './session-transcript.css';
@@ -83,7 +85,7 @@ const sessionsView=createSessionsView({api,esc,icon,toast,onChange:()=>{if(page=
 const usageView=createUsageView({api,esc,icon,toast,storage:window.localStorage});
 const globalLogsView=createGlobalLogsView({api,esc,icon,toast,getState:()=>state});
 const scriptsView=createScriptsView({api,esc,icon,toast,refreshApp:()=>refresh()});
-function syncBadge(c){if(state.runtime.autoSync?.running)return '<span class="badge">配置同步中</span>';const s=state.syncStatus[c];if(s?.lastError)return '<span class="badge warn" title="'+esc(s.lastError)+'">配置同步未完成</span>';return s&&!s.dirty?'<span class="badge ready">已同步</span>':s?.dirty?'<span class="badge warn">待重新同步</span>':'<span class="badge">尚未接入</span>';}
+function syncBadge(c){return clientSyncBadge(state,c,esc);}
 function clientLogo(c){return `<span class="client-logo ${c}">${clientIcon(c)}</span>`;}
 function empty(title,desc,button=false){return `<div class="empty"><div class="empty-art"><img src="/assets/ui/provider-empty.png" alt=""></div><h3>${title}</h3><p>${desc}</p>${button?`<button class="button secondary" data-action="add">${icon('plus')}添加第一个供应商</button>`:''}</div>`;}
 function heading(title,desc,buttons=''){return `<div class="page-heading">${title==='客户端'?`<span class="heading-emblem">${icon('plug')}</span>`:''}<div><h1>${title}</h1><p>${desc}</p></div><div class="heading-actions">${buttons}</div></div>`;}
@@ -105,13 +107,13 @@ function renderUpdateNotice(){
  const html=renderAppUpdateNotice(state?.appUpdate,esc,icon);
  slot.innerHTML=html;slot.hidden=!html;
 }
-function navigate(target){if(page===target)return;if(page==='clients')clientApplications.leave();if(target==='clients')clientRouting.scrollToTop();page=target;reactModules.update({activePage:page,providerCount:state?.providers.length??0,menuOrder:state?.menuOrder});}
+function navigate(target){if(page===target)return;const pageMarkup=clientPageMarkupForNavigation(page,target,{captureDraft:()=>clientRouting.capture(),collapse:()=>clientApplications.leave(),render:clientsPage});if(target==='clients')clientRouting.scrollToTop();page=target;reactModules.update({activePage:page,providerCount:state?.providers.length??0,menuOrder:state?.menuOrder,...(pageMarkup===undefined?{}:{pageMarkup})});}
 function renderNow(){
  if(!state||confirmationUI.isOpen()||sessionsView.isDeleting()||providerSorting.isActive())return;
  reactModules.update({activePage:page,providerCount:state.providers.length,menuOrder:state.menuOrder});
  renderUpdateNotice();
  const gatewayAddress=query('#gateway-address');if(gatewayAddress)gatewayAddress.textContent='本地网关 · 127.0.0.1:'+state.runtime.port;
- const content=$('#content');settingsView.captureControls();clientApplications.capture();clientRouting.capture();providersView.captureViewport(content);sessionsView.captureViewport(content);usageView.captureViewport(content);globalLogsView.captureViewport(content);scriptsView.captureViewport(content);modelPlazaView.captureViewport(content);document.body.dataset.page=page;
+ const content=$('#content');settingsView.captureControls();if(page==='clients')clientApplications.capture();clientRouting.capture();providersView.captureViewport(content);sessionsView.captureViewport(content);usageView.captureViewport(content);globalLogsView.captureViewport(content);scriptsView.captureViewport(content);modelPlazaView.captureViewport(content);document.body.dataset.page=page;
  $('#breadcrumb').textContent=pageNames[page];
  const toggle=$('#gateway-toggle');toggle.classList.toggle('is-running',state.runtime.running);toggle.classList.toggle('is-stopped',!state.runtime.running);toggle.setAttribute('aria-pressed',String(state.runtime.running));toggle.setAttribute('aria-label',state.runtime.running?'关闭本地网关':'开启本地网关');toggle.title=state.runtime.running?'关闭本地网关':'开启本地网关';
  $('#runtime').className='status-pill'+(state.runtime.running?'':' off');

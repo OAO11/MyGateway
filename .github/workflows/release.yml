@@ -210,6 +210,9 @@ jobs:
           $notes = @(
             '## Changes',
             '',
+            '- Refresh cached client-page markup when navigating away or back, so configuration panels stay collapsed on return while unsaved routing drafts remain available.',
+            '- Show automatic synchronization only on the client currently being synchronized; unrelated and unconfigured clients retain their actual status.',
+            '- Allow multiple provider accounts to share an upstream URL, with separate names and independently encrypted API keys.',
             '- Modularize the desktop frontend by menu, introduce React-managed navigation and page modules, and adopt Tailwind utilities plus shadcn-style primitives while retaining the existing UI, Wails IPC and EXE workflow.',
             '- Split backend IPC dispatch by feature domain without changing the public Wails method contract.',
             '- Keep only the newest five encrypted client configuration history snapshots across all clients, pruning on startup and after saves. Preserve original restore baselines and pending recovery transactions.',

@@ -177,12 +177,21 @@ func (b *Backend) syncClient(ctx context.Context, id string, restoring bool) (M,
 func (b *Backend) autoSync(ctx context.Context, ids []string) []M {
 	results := []M{}
 	b.mu.Lock()
-	b.autoState = M{"running": true, "results": results}
+	b.autoState = M{"running": true, "currentClient": "", "results": results}
 	b.mu.Unlock()
 	b.emit()
-	defer func() { b.mu.Lock(); b.autoState = M{"running": false, "results": results}; b.mu.Unlock(); b.emit() }()
+	defer func() {
+		b.mu.Lock()
+		b.autoState = M{"running": false, "currentClient": "", "results": results}
+		b.mu.Unlock()
+		b.emit()
+	}()
 	b.Scripts.Reconcile(b.Gateway.Running())
 	for _, id := range ids {
+		b.mu.Lock()
+		b.autoState = M{"running": true, "currentClient": id, "results": results}
+		b.mu.Unlock()
+		b.emit()
 		state := b.Store.Snapshot()
 		restoring := len(Routes(state, id, "")) == 0
 		if restoring {

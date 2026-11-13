@@ -36,7 +36,7 @@ export interface ScriptLogResult {rows:ScriptLogRow[];total:number;page:number;p
 export interface ScriptsResult {scripts:ScriptRecord[];instances:ScriptInstance[];paused:string[];logs:ScriptLogStatus;storage:{directory:string;warnings:string[];migrationError?:string}}
 export interface RuntimeStatus {
  running:boolean;lastError:string;port:number;startupReadyMs:number;tray:boolean;encryption:string;dataDir:string;requestCount:number;
- usage:UsageStatus;autoSync:{running?:boolean;results?:OperationResult[]};
+ usage:UsageStatus;autoSync:{running?:boolean;currentClient?:ClientId;results?:OperationResult[]};
  scripts:{instances:ScriptInstance[];paused:string[];logs:ScriptLogStatus};
  storage:{mode:string;scriptDir:string;profileDir:string;sessionDir:string;tempDir:string;logsDir:string;crashesDir:string;migration:{status:string;source?:string;destination?:string;message?:string}};
 }

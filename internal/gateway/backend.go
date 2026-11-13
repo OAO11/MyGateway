@@ -65,7 +65,7 @@ type Backend struct {
 
 func OpenBackend(parent context.Context, options BackendOptions) (result *Backend, err error) {
 	ctx, cancel := context.WithCancel(parent)
-	b := &Backend{ctx: ctx, cancel: cancel, hooks: options.Hooks, started: time.Now(), checks: map[string]M{}, autoState: M{"running": false, "results": []M{}}, migration: M{"status": "none"}, home: options.Home}
+	b := &Backend{ctx: ctx, cancel: cancel, hooks: options.Hooks, started: time.Now(), checks: map[string]M{}, autoState: M{"running": false, "currentClient": "", "results": []M{}}, migration: M{"status": "none"}, home: options.Home}
 	defer func() {
 		if err != nil {
 			b.Close()
