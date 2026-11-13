@@ -115,6 +115,8 @@ function navigate(target){
  if(page===target)return refresh();
  const pageMarkup=clientPageMarkupForNavigation(page,target,{captureDraft:()=>clientRouting.capture(),collapse:()=>clientApplications.leave(),render:clientsPage});
  const content=$('#content');settingsView.captureControls();providersView.captureViewport(content);sessionsView.captureViewport(content);usageView.captureViewport(content);globalLogsView.captureViewport(content);scriptsView.captureViewport(content);modelPlazaView.captureViewport(content);
+ // Search conditions belong to one visit: coming back to a page starts from its defaults.
+ ({models:()=>modelPlazaView.resetFilters(),'global-logs':()=>globalLogsView.resetFilters(),usage:()=>usageView.resetFilters(),sessions:()=>sessionsView.resetFilters()})[page]?.();
  page=target;applyPageContext(page,{body:document.body,breadcrumb:$('#breadcrumb'),names:pageNames});
  // Start loading first so the immediate paint shows the page's loading state instead of an empty one.
  const pending=refresh();

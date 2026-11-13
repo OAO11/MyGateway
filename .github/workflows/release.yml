@@ -210,6 +210,9 @@ jobs:
           $notes = @(
             '## Changes',
             '',
+            '- Install and update clients from the registry npm is configured to use instead of forcing the official one, which made updates spin until a 10-minute timeout on slow connections and left the client without its launcher.',
+            '- Allow reinstalling over an interrupted client installation, and raise the npm time limit to 30 minutes.',
+            '- Reset filters and search terms on Model Plaza, Global Logs, Usage Statistics and Sessions when returning to the page; page size and column choices are kept.',
             '- Fix filter dropdowns being duplicated when a page re-renders with unchanged content (Model Plaza, Global Logs, Usage Statistics).',
             '- Style the Usage Statistics provider filter like the other filters, and label the unrouted filter consistently when it has no records.',
             '- Switch menus instantly: paint the target page from cached data and refresh in the background instead of waiting for the backend.',

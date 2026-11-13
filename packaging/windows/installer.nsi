@@ -5,7 +5,7 @@ Unicode true
 !include "x64.nsh"
 !include "..\..\build\cache\webview2-payload.nsh"
 !ifndef VERSION
- !define VERSION "0.4.45"
+ !define VERSION "0.4.46"
 !endif
 !define PRODUCT "My Gateway"
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MyGatewayGo"

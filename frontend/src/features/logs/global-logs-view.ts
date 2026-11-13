@@ -123,6 +123,7 @@ export function createGlobalLogsView({api,esc,icon,toast,getState=()=>({})}){
   if(key==='provider')filters.model='all';filters.page=1;selectedIds.clear();await refresh({reset:true});return true;
  }
  async function search(value){selectedIds.clear();filters.search=String(value||'').trim().slice(0,200);filters.requestId=query('#global-log-request-id')?.value.trim()||'';filters.upstreamRequestId=query('#global-log-upstream-id')?.value.trim()||'';filters.page=1;await refresh({reset:true});return true;}
- function resetFilters(){serial++;selectedIds.clear();filters=initial();data=null;dataSelection='';viewport=null;focus=null;loading=false;}
+ // The page size is a display preference, not a search condition, so it survives a reset.
+ function resetFilters(){serial++;selectedIds.clear();filters={...initial(),pageSize:filters.pageSize};advanced=false;data=null;dataSelection='';viewport=null;focus=null;loading=false;}
  return{refresh,render,handle,change,search,captureViewport,restoreViewport,resetFilters,isAutomatic:()=>automatic};
 }

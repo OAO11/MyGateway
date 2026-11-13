@@ -43,6 +43,7 @@ export function createUsageView({api,esc,icon,toast,storage}){
  const selects=createHistorySelects(),dates=createDatePickers();
  const filters={range:'today',from:localDate(),to:localDate(),provider:'all',model:'all',status:'all',tab:'requests',page:1,pageSize:20};
  const context=()=>JSON.stringify(filters);
+ function resetFilters(){serial++;Object.assign(filters,{range:'today',from:localDate(),to:localDate(),provider:'all',model:'all',status:'all',page:1});data=null;dataContext=null;rowsContext=null;error='';viewport=null;loading=false;}
  const selection=()=>JSON.stringify([filters.range,filters.from,filters.to,filters.provider,filters.model,filters.status]);
  function captureViewport(root){
   selects.capture();dates.capture();
@@ -162,7 +163,7 @@ export function createUsageView({api,esc,icon,toast,storage}){
   columnsOpen=false;root.querySelector('#usage-column-menu')?.remove();root.querySelector('#usage-columns-toggle')?.setAttribute('aria-expanded','false');return true;
  }
  function escapeColumns(){if(!columnsOpen)return false;columnsOpen=false;focusTarget='#usage-columns-toggle';return true;}
- return{refresh,render,handle,change,captureViewport,restoreViewport,dismissColumns,escapeColumns};
+ return{refresh,render,handle,change,resetFilters,captureViewport,restoreViewport,dismissColumns,escapeColumns};
 }
 function chartSvg(buckets,metric,esc,bucket){
  const width=1000,height=157,left=48,right=15,top=14,bottom=29,plotWidth=width-left-right,plotHeight=height-top-bottom,max=Math.max(1,...buckets.map(b=>Number(metric==='tokens'?b.tokens:b.requests)||0)),step=plotWidth/Math.max(1,buckets.length),tick=Math.max(1,Math.ceil(buckets.length/12));

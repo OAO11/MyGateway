@@ -217,3 +217,37 @@ func TestClientUpdatesDoNotBlockOtherClientConfiguration(t *testing.T) {
 		})
 	}
 }
+
+func TestClientInstallUsesConfiguredRegistryAndRepairsInterruptedInstall(t *testing.T) {
+	manager := clientUpdateFixture(t, func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "mirror.example" {
+			return nil, errors.New("the configured registry must be asked first")
+		}
+		body := `{"name":"@openai/codex","version":"1.1.0"}`
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
+	})
+	app, _ := applicationInfo("codex")
+	version, registry, err := manager.latest(t.Context(), app, app.Package, "https://mirror.example")
+	if err != nil || version != "1.1.0" || registry != "https://mirror.example" {
+		t.Fatalf("latest = %q from %q, error = %v", version, registry, err)
+	}
+	plan, err := installation(app, manager.Detected["codex"], manager.Env())
+	if err != nil {
+		t.Fatal(err)
+	}
+	args, err := npmArguments(app, ClientPreview{Client: "codex", Operation: "update", Version: version, Registry: registry, Plan: plan})
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(args, " ")
+	if !strings.Contains(joined, "--registry https://mirror.example") || !strings.Contains(joined, "--@openai:registry=https://mirror.example") || strings.Contains(joined, "registry.npmjs.org") {
+		t.Fatalf("npm arguments ignore the configured registry: %s", joined)
+	}
+	// npm removes the launcher before downloading; a killed run leaves only the package.
+	if err = os.Remove(plan.Path); err != nil {
+		t.Fatal(err)
+	}
+	if err = vacant(app, plan.Prefix); err != nil {
+		t.Fatalf("an interrupted install could not be repaired: %v", err)
+	}
+}

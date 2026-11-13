@@ -215,6 +215,7 @@ type NpmPlan struct {
 }
 type ClientPreview struct {
 	Client, Operation, Version, Token string
+	Registry                          string
 	Plan                              NpmPlan
 }
 type ClientManager struct {
@@ -228,6 +229,38 @@ type ClientManager struct {
 	HTTP                                        *http.Client
 	OnChange                                    func()
 	checking                                    bool
+	registryURL                                 string
+	registryAt                                  time.Time
+}
+
+const officialRegistry = "https://registry.npmjs.org"
+
+// registry returns the package source npm itself is configured to use. Forcing the
+// official registry made installs crawl where the user relies on a mirror: npm removes
+// the old launcher first, so hitting the timeout left the client half installed.
+func (m *ClientManager) registry(ctx context.Context, env []string) string {
+	m.mu.RLock()
+	cached, at := m.registryURL, m.registryAt
+	m.mu.RUnlock()
+	if cached != "" && time.Since(at) < 10*time.Minute {
+		return cached
+	}
+	registry := officialRegistry
+	if tool, e := npmTool(env); e == nil {
+		timeout, cancel := context.WithTimeout(ctx, 15*time.Second)
+		home, _ := os.UserHomeDir()
+		out, e := runProcess(timeout, tool.File, append(slices.Clone(tool.Args), "config", "get", "registry"), env, home)
+		cancel()
+		if u, parseErr := url.Parse(strings.TrimSpace(out)); e == nil && parseErr == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" {
+			registry = strings.TrimRight(u.String(), "/")
+		}
+	}
+	if ctx.Err() == nil {
+		m.mu.Lock()
+		m.registryURL, m.registryAt = registry, time.Now()
+		m.mu.Unlock()
+	}
+	return registry
 }
 
 func NewClientManager(dir string) *ClientManager {
@@ -402,11 +435,23 @@ func (m *ClientManager) Refresh(ctx context.Context) (M, error) {
 	}
 	return M{"detected": true, "newClients": added}, ctx.Err()
 }
-func (m *ClientManager) latest(ctx context.Context, app ApplicationInfo, pkg string) (string, error) {
+
+// latest asks the configured registry first, so the version offered is one that source can
+// actually deliver, and falls back to the official registry. It returns the registry used.
+func (m *ClientManager) latest(ctx context.Context, app ApplicationInfo, pkg, registry string) (string, string, error) {
+	if registry != "" && registry != officialRegistry {
+		if version, e := m.latestFrom(ctx, app, pkg, registry); e == nil {
+			return version, registry, nil
+		}
+	}
+	version, e := m.latestFrom(ctx, app, pkg, officialRegistry)
+	return version, officialRegistry, e
+}
+func (m *ClientManager) latestFrom(ctx context.Context, app ApplicationInfo, pkg, registry string) (string, error) {
 	if !slices.Contains(append([]string{app.Package}, app.Legacy...), pkg) {
 		return "", errors.New("未知发布渠道")
 	}
-	req, e := http.NewRequestWithContext(ctx, "GET", "https://registry.npmjs.org/"+url.PathEscape(pkg)+"/latest", nil)
+	req, e := http.NewRequestWithContext(ctx, "GET", registry+"/"+url.PathEscape(pkg)+"/latest", nil)
 	if e != nil {
 		return "", e
 	}
@@ -441,6 +486,7 @@ func (m *ClientManager) Check(ctx context.Context) (map[string]M, error) {
 	m.mu.Unlock()
 	defer func() { m.mu.Lock(); m.checking = false; m.mu.Unlock(); m.emit() }()
 	env := m.Env()
+	registry := m.registry(ctx, env)
 	var wg sync.WaitGroup
 	limit := make(chan struct{}, 4)
 	for _, app := range Applications {
@@ -464,7 +510,7 @@ func (m *ClientManager) Check(ctx context.Context) (map[string]M, error) {
 			if planErr == nil {
 				pkg = plan.Package
 			}
-			version, e := m.latest(ctx, app, pkg)
+			version, _, e := m.latest(ctx, app, pkg, registry)
 			status := M{"status": "current", "currentVersion": info["version"], "path": info["path"], "canUpdate": planErr == nil, "method": "npm"}
 			if planErr != nil {
 				status["reason"] = planErr.Error()
@@ -539,7 +585,7 @@ func (m *ClientManager) Prepare(ctx context.Context, id, operation string) (Clie
 		return preview, errors.New("未知安装操作")
 	}
 	if operation != "uninstall" {
-		preview.Version, e = m.latest(ctx, app, preview.Plan.Package)
+		preview.Version, preview.Registry, e = m.latest(ctx, app, preview.Plan.Package, m.registry(ctx, env))
 		if e != nil {
 			return preview, e
 		}
@@ -552,11 +598,8 @@ func vacant(app ApplicationInfo, prefix string) error {
 			return errors.New("目标目录存在客户端入口或残留安装")
 		}
 	}
-	for _, pkg := range append([]string{app.Package}, app.Legacy...) {
-		if _, e := os.Lstat(filepath.Join(prefix, "node_modules", filepath.FromSlash(pkg))); e == nil {
-			return errors.New("目标目录存在客户端包或残留安装")
-		}
-	}
+	// A package directory without a launcher is what an interrupted npm run leaves behind;
+	// installing over it is the only way to repair it, and npm replaces it cleanly.
 	return nil
 }
 func npmArguments(app ApplicationInfo, preview ClientPreview) ([]string, error) {
@@ -582,9 +625,13 @@ func npmArguments(app ApplicationInfo, preview ClientPreview) ([]string, error) 
 	if !validAppVersion(app, preview.Version) {
 		return nil, errors.New("安装版本无效")
 	}
-	args = append(args, "install", "--global", "--prefix", p.Prefix, "--registry", "https://registry.npmjs.org")
+	registry := preview.Registry
+	if registry == "" {
+		registry = officialRegistry
+	}
+	args = append(args, "install", "--global", "--prefix", p.Prefix, "--registry", registry)
 	if strings.HasPrefix(p.Package, "@") {
-		args = append(args, "--"+strings.Split(p.Package, "/")[0]+":registry=https://registry.npmjs.org")
+		args = append(args, "--"+strings.Split(p.Package, "/")[0]+":registry="+registry)
 	}
 	args = append(args, "--no-fund", "--no-audit", "--no-update-notifier", "--engine-strict", "--include=optional", "--ignore-scripts=false")
 	if validVersion.MatchString(p.NpmVersion) && compareVersions(p.NpmVersion, "11.16.0") >= 0 {
@@ -675,7 +722,8 @@ func (m *ClientManager) execute(ctx context.Context, preview ClientPreview) (res
 		m.mu.Unlock()
 		m.emit()
 	}()
-	timeout, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	// Killing npm mid-install breaks the client, so the limit only guards against a dead connection.
+	timeout, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
 	home, _ := os.UserHomeDir()
 	if _, e = runProcess(timeout, preview.Plan.File, args, env, home); e != nil {

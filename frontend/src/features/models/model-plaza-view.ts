@@ -121,5 +121,5 @@ export function createModelPlazaView({getState,esc,icon,heading,storage,toast}){
   columnsOpen=false;root.querySelector('#plaza-column-menu')?.remove();root.querySelector('#plaza-columns-toggle')?.setAttribute('aria-expanded','false');return true;
  }
  function escapeColumns(){if(!columnsOpen)return false;columnsOpen=false;focusTarget='#plaza-columns-toggle';return true;}
- return{render,captureViewport,restoreViewport,handle,change,dismissColumns,escapeColumns,search:value=>{query=String(value||'').slice(0,200);page=1;},reset};
+ return{render,captureViewport,restoreViewport,handle,change,dismissColumns,escapeColumns,search:value=>{query=String(value||'').slice(0,200);page=1;},reset,resetFilters:()=>{reset();viewport=null;}};
 }
