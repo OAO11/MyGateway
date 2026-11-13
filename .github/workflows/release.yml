@@ -210,6 +210,9 @@ jobs:
           $notes = @(
             '## Changes',
             '',
+            '- Allow up to 20 API keys per provider, encrypt each key at rest, and fetch and merge model catalogues across all saved and newly appended keys.',
+            '- Update the page style context before React navigation so returning to the Clients menu does not flash the installed-client pressed background.',
+            '- Ignore the second click in a double-click on Global Logs advanced filters so the panel stays open.',
             '- Detect Codex default-model changes and request a CLI restart so the selected provider route takes effect.',
             '- Collapse client configuration silently during navigation without animating the visible panel closed first.',
             '- Refresh cached client-page markup when navigating away or back, so configuration panels stay collapsed on return while unsaved routing drafts remain available.',

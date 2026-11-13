@@ -21,6 +21,8 @@ type M = map[string]any
 var RoutingClients = []string{"codex", "claude", "opencode", "pi"}
 var Protocols = []string{"responses", "messages", "chat"}
 
+const MaxProviderKeys = 20
+
 type Model struct {
 	specifiedLimits        map[string]bool
 	displaySet, requestSet bool
@@ -58,6 +60,7 @@ type Provider struct {
 	Models        []Model  `json:"models"`
 	LastDiscovery any      `json:"lastDiscovery"`
 	Secret        string   `json:"secret,omitempty"`
+	KeyCiphers    []string `json:"keyCiphers,omitempty"`
 	CreatedAt     string   `json:"createdAt"`
 }
 type Client struct {
@@ -137,6 +140,31 @@ func stringsOf(v any) []string {
 		}
 	}
 	return out
+}
+func providerKeyValues(v any) ([]string, error) {
+	var values []string
+	switch keys := v.(type) {
+	case []string:
+		values = keys
+	case []any:
+		for _, key := range keys {
+			value, ok := key.(string)
+			if !ok {
+				return nil, errors.New("API Key 列表无效")
+			}
+			values = append(values, value)
+		}
+	case nil:
+	default:
+		return nil, errors.New("API Key 列表无效")
+	}
+	clean := make([]string, 0, len(values))
+	for _, value := range values {
+		if value = strings.TrimSpace(value); value != "" {
+			clean = append(clean, value)
+		}
+	}
+	return clean, nil
 }
 func copyOf[T any](v T) T {
 	b, _ := json.Marshal(v)
@@ -219,6 +247,7 @@ func PrepareProvider(input M, prior *Provider) (Provider, error) {
 		p.ID = prior.ID
 		p.CreatedAt = prior.CreatedAt
 		p.Secret = prior.Secret
+		p.KeyCiphers = slices.Clone(prior.KeyCiphers)
 	} else {
 		p.ID = "p_" + ID("")[:12]
 		p.CreatedAt = Now()
@@ -267,8 +296,14 @@ func (s *Store) Public() M {
 	}
 	for _, raw := range m["providers"].([]any) {
 		p := object(raw)
-		p["hasKey"] = str(p["secret"]) != ""
+		count := len(arrayOf(p["keyCiphers"]))
+		if str(p["secret"]) != "" {
+			count++
+		}
+		p["hasKey"] = count > 0
+		p["keyCount"] = count
 		delete(p, "secret")
+		delete(p, "keyCiphers")
 	}
 	return m
 }
@@ -285,7 +320,29 @@ func (s *Store) Update(fn func(*State) error) error {
 	s.state = next
 	return nil
 }
-func (s *Store) Secret(p Provider) (string, error) { return s.codec.Decrypt(p.Secret) }
+func (s *Store) Secrets(p Provider) ([]string, error) {
+	ciphers := make([]string, 0, 1+len(p.KeyCiphers))
+	if p.Secret != "" {
+		ciphers = append(ciphers, p.Secret)
+	}
+	ciphers = append(ciphers, p.KeyCiphers...)
+	keys := make([]string, 0, len(ciphers))
+	for _, cipher := range ciphers {
+		key, err := s.codec.Decrypt(cipher)
+		if err != nil {
+			return nil, err
+		}
+		keys = append(keys, key)
+	}
+	return keys, nil
+}
+func (s *Store) Secret(p Provider) (string, error) {
+	keys, err := s.Secrets(p)
+	if err != nil || len(keys) == 0 {
+		return "", err
+	}
+	return keys[0], nil
+}
 func (s *Store) Encrypt(key string) (string, error) {
 	if key == "" || len(key) > 8192 || strings.ContainsAny(key, "\r\n") {
 		return "", errors.New("Key 不能为空或含换行")

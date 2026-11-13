@@ -2,6 +2,11 @@
 interface SelectorElements {
  "#provider-api-key": HTMLInputElement;
  "#provider-key-toggle": HTMLButtonElement;
+ "#provider-key-list": HTMLDivElement;
+ "#provider-key-count": HTMLElement;
+ "#add-provider-key": HTMLButtonElement;
+ "[data-provider-key]": HTMLInputElement;
+ "[data-provider-key-toggle]": HTMLButtonElement;
  "#global-log-request-id": HTMLInputElement;
  "#global-log-upstream-id": HTMLInputElement;
  "[data-client-model-group]": HTMLDetailsElement;

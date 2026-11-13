@@ -349,8 +349,32 @@ func (b *Backend) saveProvider(input M) (M, error) {
 	if LoopbackURL(p.BaseURL, state.Port) {
 		return nil, errors.New("上游不能指向本工具自身")
 	}
-	if key := strings.TrimSpace(str(input["key"])); key != "" {
+	if rawKeys, hasKeys := input["keys"]; hasKeys {
+		newKeys, err := providerKeyValues(rawKeys)
+		if err != nil {
+			return nil, err
+		}
+		keyCiphers := make([]string, 0, 1+len(p.KeyCiphers)+len(newKeys))
+		if p.Secret != "" {
+			keyCiphers = append(keyCiphers, p.Secret)
+		}
+		keyCiphers = append(keyCiphers, p.KeyCiphers...)
+		if len(keyCiphers)+len(newKeys) > MaxProviderKeys {
+			return nil, errors.New("同一供应商最多添加20个 API Key")
+		}
+		for _, key := range newKeys {
+			cipher, err := b.Store.Encrypt(key)
+			if err != nil {
+				return nil, err
+			}
+			keyCiphers = append(keyCiphers, cipher)
+		}
+		if len(keyCiphers) > 0 {
+			p.Secret, p.KeyCiphers = keyCiphers[0], slices.Clone(keyCiphers[1:])
+		}
+	} else if key := strings.TrimSpace(str(input["key"])); key != "" {
 		p.Secret, e = b.Store.Encrypt(key)
+		p.KeyCiphers = nil
 		if e != nil {
 			return nil, e
 		}
@@ -383,7 +407,7 @@ func (b *Backend) saveProvider(input M) (M, error) {
 	b.mu.Unlock()
 	b.Scripts.Reconcile(b.Gateway.Running())
 	b.emit()
-	return M{"id": p.ID, "saved": true}, nil
+	return M{"id": p.ID, "saved": true, "keyCount": 1 + len(p.KeyCiphers)}, nil
 }
 func (b *Backend) deleteProviders(ctx context.Context, ids []string) (any, error) {
 	if len(ids) == 0 || len(ids) > 10000 {

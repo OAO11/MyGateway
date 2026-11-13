@@ -9,7 +9,7 @@ export interface Model {
  limitSources?:Record<string,string>; upstreamLimitFields?:Record<string,string>;
  capabilitySource?:string; missing?:boolean; officialModelId?:string;
 }
-export interface Provider {id:string;name:string;baseUrl:string;kind:string;protocols:Protocol[];authMode:string;enabled:boolean;models:Model[];hasKey:boolean;lastDiscovery?:string;createdAt:string}
+export interface Provider {id:string;name:string;baseUrl:string;kind:string;protocols:Protocol[];authMode:string;enabled:boolean;models:Model[];hasKey:boolean;keyCount:number;lastDiscovery?:string;createdAt:string}
 export interface NetworkSettings {mode:'system'|'manual'|'direct';proxyUrl:string}
 export interface AppUpdateStatus {packageKind?:"program"|"setup";currentVersion:string;latestVersion:string;status:string;available:boolean;showNotice:boolean;supported:boolean;checkedAt:string;publishedAt:string;error:string;downloaded:number;total:number;progress:number;retrying?:boolean;attempt?:number;maxAttempts?:number;hasToken?:boolean}
 export interface ClientRouting {mode:'direct'|'aggregate'|'providers';activeProviderId:string;providerIds:string[];modelIds:string[];defaultModel:string}
@@ -55,7 +55,7 @@ export interface SpecializedResults {
  getProviderKey:{key:string};snapshot:AppSnapshot;checkProviders:ProviderCheck[];sessions:SessionData;deleteSessions:SessionDeletionResult;sessionTranscript:SessionTranscript;browseFiles:FileListing;
  chooseFileDirectory:{cancelled:boolean;directory?:string};chooseFile:{cancelled:boolean;path?:string;directory?:string};usageQuery:UsageResult;
  scriptList:ScriptsResult;scriptGet:ScriptRecord;scriptLogs:ScriptLogResult;
- discover:{models:Model[];lastDiscovery:string};checkClientUpdates:Record<string,ClientStatus>;
+ discover:{models:Model[];lastDiscovery:string;warning?:string};checkClientUpdates:Record<string,ClientStatus>;
 }
 export type MethodResult<K extends GatewayMethod> = K extends keyof SpecializedResults ? SpecializedResults[K] : OperationResult;
 export interface GatewayAPI {

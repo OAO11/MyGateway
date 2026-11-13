@@ -40,3 +40,21 @@ test('advanced filters toggle in place and stay open across view renders',async(
  assert.equal(attributes.get('aria-expanded'),'false');
  assert.match(view.render(),/global-log-filter-advanced\" hidden/);
 });
+
+test('a repeated click from a double-click does not immediately collapse advanced filters',async()=>{
+ const view=createGlobalLogsView({api:async()=>({rows:[],page:1,pageCount:1}),esc:String,icon:()=>'',toast:()=>{},getState:()=>({})});
+ const panel={hidden:true};
+ const attributes=new Map();
+ const button={
+  dataset:{globalAction:'advanced'},disabled:false,innerHTML:'',
+  closest:selector=>selector==='#global-log-filter-form'?{querySelector:()=>panel}:null,
+  setAttribute:(name,value)=>attributes.set(name,value),
+ };
+ const target={closest:()=>button};
+
+ assert.equal(await view.handle(target,{detail:1}),false);
+ assert.equal(panel.hidden,false);
+ assert.equal(await view.handle(target,{detail:2}),false);
+ assert.equal(panel.hidden,false);
+ assert.equal(attributes.get('aria-expanded'),'true');
+});

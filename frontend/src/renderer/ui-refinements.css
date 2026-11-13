@@ -214,6 +214,13 @@ body[data-page='global-logs'] .global-log-pagination { flex: 0 0 auto; }
 /* Keep the native window title bar as the only title strip. */
 body { padding-top:0; }
 .provider-key-field { position:relative; display:block; }
+.provider-key-list { display:grid; gap:8px; }
+.provider-key-row { display:flex; align-items:center; gap:8px; min-width:0; }
+.provider-key-row .provider-key-field { flex:1; min-width:0; }
+.provider-key-row .provider-key-field input { width:100%; }
+.provider-key-remove { flex:0 0 40px; width:40px; height:40px; }
+.provider-key-actions { display:flex; align-items:center; gap:12px; margin-top:8px; }
+.provider-key-actions > span { color:#71819b; font-size:12px; font-variant-numeric:tabular-nums; }
 #provider-api-key::-ms-reveal,
 #provider-api-key::-ms-clear { display: none; }
 #provider-api-key { width:100%; padding-right:45px; }

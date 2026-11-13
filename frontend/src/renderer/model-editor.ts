@@ -76,7 +76,7 @@ export function createModelEditor({getDraft,getState=()=>null,readDraft,api,toas
   fetching=true;$('#form-error').textContent='';$('#picker-error').textContent='';renderPicker();
   try{
    const result=await api('discover',readDraft());if(!current())return false;
-   owner.models=result.models.map(normalize);owner.lastDiscovery=result.lastDiscovery;return true;
+   owner.models=result.models.map(normalize);owner.lastDiscovery=result.lastDiscovery;$('#picker-error').textContent=result.warning||'';return true;
   }catch(error){
    if(current()){
     const message='同步上游模型失败，已保留本地列表；可点击右上角刷新重试：'+error.message;

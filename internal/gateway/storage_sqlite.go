@@ -24,7 +24,7 @@ func openSettingsDB(dir string) (*sql.DB, error) {
 	}
 	db.SetMaxOpenConns(1)
 	var version int
-	if e = db.QueryRow("PRAGMA user_version").Scan(&version); e != nil || version > 1 {
+	if e = db.QueryRow("PRAGMA user_version").Scan(&version); e != nil || version > 2 {
 		db.Close()
 		return nil, errors.New("配置数据库版本不支持，原文件保留")
 	}
@@ -32,11 +32,12 @@ func openSettingsDB(dir string) (*sql.DB, error) {
  CREATE TABLE IF NOT EXISTS app_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS providers(id TEXT PRIMARY KEY,position INTEGER NOT NULL,name TEXT NOT NULL,secret_cipher TEXT NOT NULL,config TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS provider_keys(provider_id TEXT NOT NULL REFERENCES providers(id) ON DELETE CASCADE,position INTEGER NOT NULL,secret_cipher TEXT NOT NULL,PRIMARY KEY(provider_id,position));
  CREATE TABLE IF NOT EXISTS models(provider_id TEXT NOT NULL REFERENCES providers(id) ON DELETE CASCADE,id TEXT NOT NULL,position INTEGER NOT NULL,config TEXT NOT NULL,PRIMARY KEY(provider_id,id));
  CREATE TABLE IF NOT EXISTS clients(id TEXT PRIMARY KEY,config TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS sync_status(client TEXT PRIMARY KEY,config TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS scripts(id TEXT PRIMARY KEY,position INTEGER NOT NULL,cipher TEXT NOT NULL);
- PRAGMA user_version=1;`)
+ PRAGMA user_version=2;`)
 	if e != nil {
 		db.Close()
 		return nil, e
@@ -152,7 +153,14 @@ func (s *Store) load() error {
 		}
 		p.Secret = str(row["secret_cipher"])
 		p.Models = []Model{}
-		if _, e = s.Secret(p); p.Secret != "" && e != nil {
+		keys, e := queryMaps(tx, "SELECT secret_cipher FROM provider_keys WHERE provider_id=? ORDER BY position", p.ID)
+		if e != nil {
+			return e
+		}
+		for _, key := range keys {
+			p.KeyCiphers = append(p.KeyCiphers, str(key["secret_cipher"]))
+		}
+		if _, e = s.Secrets(p); e != nil {
 			return e
 		}
 		models, e := queryMaps(tx, "SELECT config FROM models WHERE provider_id=? ORDER BY position", p.ID)
@@ -214,22 +222,28 @@ func (s *Store) persist(state State) error {
 		return e
 	}
 	defer tx.Rollback()
-	if _, e = tx.Exec("DELETE FROM models;DELETE FROM providers;DELETE FROM clients;DELETE FROM sync_status;"); e != nil {
+	if _, e = tx.Exec("DELETE FROM models;DELETE FROM provider_keys;DELETE FROM providers;DELETE FROM clients;DELETE FROM sync_status;"); e != nil {
 		return e
 	}
 	if _, e = tx.Exec("INSERT INTO settings(key,value) VALUES('state',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", string(meta)); e != nil {
 		return e
 	}
 	for position, p := range providers {
-		models, secret := p.Models, p.Secret
+		models, secret, keyCiphers := p.Models, p.Secret, slices.Clone(p.KeyCiphers)
 		p.Models = nil
 		p.Secret = ""
+		p.KeyCiphers = nil
 		payload, e := json.Marshal(p)
 		if e != nil {
 			return e
 		}
 		if _, e = tx.Exec("INSERT INTO providers(id,position,name,secret_cipher,config) VALUES(?,?,?,?,?)", p.ID, position, p.Name, secret, string(payload)); e != nil {
 			return e
+		}
+		for i, cipher := range keyCiphers {
+			if _, e = tx.Exec("INSERT INTO provider_keys(provider_id,position,secret_cipher) VALUES(?,?,?)", p.ID, i, cipher); e != nil {
+				return e
+			}
 		}
 		for i, m := range models {
 			payload, e := json.Marshal(m)

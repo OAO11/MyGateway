@@ -81,9 +81,10 @@ export function createGlobalLogsView({api,esc,icon,toast,getState=()=>({})}){
    ${renderPagination({summary:`共 ${number(data?.totalRows||0)} 条 · 共 ${number(data?.pageCount||1)} 页`,refreshed:data?.refreshedAt?'更新于 '+new Date(data.refreshedAt).toLocaleTimeString():'',page:filters.page,pageCount:data?.pageCount||1,pageSize:filters.pageSize,actionAttribute:'data-global-action',pageAttribute:'data-log-page',sizeId:'global-log-page-size',sizeLabel:'日志每页条数',className:'pagination-bar global-log-pagination',disabled:loading})}
   </section><p class="global-log-footnote">${icon('info')}<span>记录经过本地网关的请求；Tokens 使用上游响应中的 usage，— 表示未上报。耗时和首字为本地观测，包含网络等待。日志按月及大小分片保存到 SQLite，删除后保留空间供后续写入复用。</span></p>`;
  }
- async function handle(target){
+ async function handle(target,event:{detail?:number}={}){
   const button=target.closest('[data-global-action]');if(!button||button.disabled||loading||deleting)return false;const action=button.dataset.globalAction;
   if(action==='advanced'){
+   if(event.detail>1)return false;
    advanced=!advanced;
    const form=button.closest('#global-log-filter-form');
    const panel=form?.querySelector('.global-log-filter-advanced');

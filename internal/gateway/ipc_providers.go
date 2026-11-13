@@ -4,6 +4,7 @@ import (
 	context "context"
 	json "encoding/json"
 	errors "errors"
+	fmt "fmt"
 	strings "strings"
 	time "time"
 )
@@ -69,22 +70,47 @@ func (b *Backend) invokeProviders(ctx context.Context, method string, payload an
 		if LoopbackURL(p.BaseURL, state.Port) {
 			return nil, errors.New("上游不能指向本工具自身")
 		}
-		key := strings.TrimSpace(str(input["key"]))
-		if key == "" && prior != nil {
-			key, e = b.Store.Secret(*prior)
+		var keys []string
+		if rawKeys, hasKeys := input["keys"]; hasKeys {
+			keys, e = providerKeyValues(rawKeys)
+			if e == nil && prior != nil {
+				var saved []string
+				saved, e = b.Store.Secrets(*prior)
+				keys = append(saved, keys...)
+			}
+		} else if key := strings.TrimSpace(str(input["key"])); key != "" {
+			keys = []string{key}
+		} else if prior != nil {
+			keys, e = b.Store.Secrets(*prior)
 		}
 		if e != nil {
 			return nil, e
 		}
-		if key == "" {
+		if len(keys) > MaxProviderKeys {
+			return nil, errors.New("同一供应商最多添加20个 API Key")
+		}
+		if len(keys) == 0 {
 			return nil, errors.New("请先输入 API Key")
 		}
-		items, e := Discover(ctx, p, key, b.Network.Client(20*time.Second))
-		if e != nil {
-			return nil, e
+		items := []any{}
+		failures := []string{}
+		for i, key := range keys {
+			catalog, err := Discover(ctx, p, key, b.Network.Client(20*time.Second))
+			if err != nil {
+				failures = append(failures, fmt.Sprintf("第%d个 API Key：%s", i+1, err.Error()))
+				continue
+			}
+			items = append(items, catalog...)
+		}
+		if len(items) == 0 {
+			return nil, errors.New("所有 API Key 获取模型列表失败：" + strings.Join(failures, "；"))
 		}
 		models, e := MergeDiscovered(p.Models, items)
-		return M{"models": models, "lastDiscovery": Now()}, e
+		result := M{"models": models, "lastDiscovery": Now()}
+		if len(failures) > 0 {
+			result["warning"] = "部分 API Key 获取模型列表失败：" + strings.Join(failures, "；")
+		}
+		return result, e
 	case "checkProviders":
 		return b.checkProviders(ctx, stringsOf(payload))
 	case "importProviders":
