@@ -7,7 +7,7 @@ export function dateRange({prefix,from,to,esc}){
 }
 function mountCalendar(trigger){
  const doc=trigger.ownerDocument,win=doc.defaultView,input=doc.getElementById(trigger.dataset.dateFor);
- const popup=doc.createElement('div');popup.className='date-calendar';popup.id=input.id+'-calendar';popup.popover='auto';popup.setAttribute('role','dialog');popup.setAttribute('aria-label',input.getAttribute('aria-label'));trigger.after(popup);trigger.setAttribute('aria-controls',popup.id);
+ const popup=doc.createElement('div');popup.className='date-calendar';popup.id=input.id+'-calendar';popup.popover='auto';popup.setAttribute('role','dialog');popup.setAttribute('aria-label',input.getAttribute('aria-label'));while(trigger.nextElementSibling?.matches('.date-calendar'))trigger.nextElementSibling.remove();trigger.after(popup);trigger.setAttribute('aria-controls',popup.id);
  let cursor=parse(input.value),month=new Date(cursor.getFullYear(),cursor.getMonth(),1,12);
  const opened=()=>popup.matches(':popover-open');
  const close=()=>{if(opened())popup.hidePopover();trigger.setAttribute('aria-expanded','false');};
@@ -34,5 +34,5 @@ function mountCalendar(trigger){
 }
 export function createDatePickers(){
  let controls=[],saved=[],mountedContext='',savedContext='';
- return{capture(){if(!controls.length)return;savedContext=mountedContext;saved=controls.map(c=>c.capture());controls.forEach(c=>c.destroy());controls=[];},restore(root,context){mountedContext=context;controls=[...root.querySelectorAll('[data-date-for]')].map(trigger=>{const control=mountCalendar(trigger),state=saved.find(s=>s.id===trigger.dataset.dateFor);if(state&&savedContext===context)control.restore(state);return control;});saved=[];}};
+ return{capture(){if(!controls.length)return;savedContext=mountedContext;saved=controls.map(c=>c.capture());controls.forEach(c=>c.destroy());controls=[];},restore(root,context){mountedContext=context;controls.forEach(c=>c.destroy());controls=[...root.querySelectorAll('[data-date-for]')].map(trigger=>{const control=mountCalendar(trigger),state=saved.find(s=>s.id===trigger.dataset.dateFor);if(state&&savedContext===context)control.restore(state);return control;});saved=[];}};
 }

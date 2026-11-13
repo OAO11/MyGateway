@@ -57,7 +57,7 @@ export function createGlobalLogsView({api,esc,icon,toast,getState=()=>({})}){
   </tr>`;
  }).join('');}
  function render(runtime:UsageStatus={},notices=''){
-  const selected=(items,current)=>current!=='all'&&!items.some(([v])=>v===current)?[[current,current+'（当前无记录）'],...items]:items;
+  const selected=(items,current)=>current!=='all'&&!items.some(([v])=>v===current)?[[current,(current==='unrouted'?'未路由':current)+'（当前无记录）'],...items]:items;
   const providers=(data?.options?.providers||[]).map(p=>[p.id||'unrouted',p.name]),models=(data?.options?.models||[]).map(m=>[m,m]);
   const warning=runtime.error||runtime.failedWrites?`<div class="error-banner" role="alert">${esc(runtime.error||'部分日志保存失败')} ${runtime.failedWrites?`${runtime.failedWrites} 条保存未确认。`:''}</div>`:'';
   const rows=renderRows();

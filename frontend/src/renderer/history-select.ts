@@ -14,6 +14,8 @@ export function mountSelect(select) {
   const text=document.createElement('span');text.textContent=option.textContent;text.title=option.textContent;
   const check=document.createElement('span');check.className='history-select-check';check.textContent='✓';check.setAttribute('aria-hidden','true');item.append(text,check);menu.append(item);return item;
  });
+ // An unchanged page keeps its DOM across renders, including controls mounted earlier: replace them instead of stacking another copy.
+ while(select.nextElementSibling?.matches('.history-select-trigger,.history-select-menu'))select.nextElementSibling.remove();
  select.hidden=true;select.after(trigger,menu);
  let active=Math.max(0,select.selectedIndex),prefix='',typedAt=0;
  const isOpen=()=>menu.matches(':popover-open');
@@ -71,7 +73,7 @@ export function createHistorySelects(){
   reset(){controls.forEach(control=>control.destroy(true));controls=[];saved=[];mountedContext="";savedContext="";},
   capture({remove=false}={}){if(!controls.length)return;saved=controls.map(control=>control.capture());savedContext=mountedContext;controls.forEach(control=>control.destroy(remove));controls=[];},
   restore(root,context){
-   mountedContext=context;
+   mountedContext=context;controls.forEach(control=>control.destroy());
    controls=[...(root.querySelectorAll?.('select[data-history-select]')||[])].map(select=>{const control=mountSelect(select),state=saved.find(state=>state.id===select.id);if(state)control.restore(state,context===savedContext);return control;});
    saved=[];
   }

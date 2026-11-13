@@ -45,6 +45,8 @@ export function mountProviderFilter(select) {
   menu.append(item);
   return item;
  });
+ // An unchanged page keeps its DOM across renders, including controls mounted earlier: replace them instead of stacking another copy.
+ while (select.nextElementSibling?.matches('.provider-select-trigger,.provider-select-menu')) select.nextElementSibling.remove();
  select.hidden = true;
  select.after(trigger, menu);
  let active = Math.max(0, select.selectedIndex), prefix = '', lastTyped = 0;

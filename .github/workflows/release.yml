@@ -210,6 +210,8 @@ jobs:
           $notes = @(
             '## Changes',
             '',
+            '- Fix filter dropdowns being duplicated when a page re-renders with unchanged content (Model Plaza, Global Logs, Usage Statistics).',
+            '- Style the Usage Statistics provider filter like the other filters, and label the unrouted filter consistently when it has no records.',
             '- Switch menus instantly: paint the target page from cached data and refresh in the background instead of waiting for the backend.',
             '- Manage saved provider API keys: reveal or remove each saved key, append new ones, and store duplicates only once.',
             '- Fall back to the next provider key when the upstream rejects or rate-limits one (401/403/404/429/503), and remember the key that last worked.',
