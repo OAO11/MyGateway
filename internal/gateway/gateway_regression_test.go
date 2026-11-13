@@ -369,6 +369,58 @@ func TestCodexSyncDistinguishesMigrationFromLiveCatalogUpdate(t *testing.T) {
 	}
 }
 
+func TestCodexSyncRequiresRestartWhenDefaultRouteChanges(t *testing.T) {
+	for _, mode := range []string{"direct", "aggregate"} {
+		t.Run(mode, func(t *testing.T) {
+			b := syncStatusBackend(t)
+			first := b.Store.Snapshot().Providers[0]
+			second := first
+			second.ID = "p_abcdef123456"
+			second.Name = "Second provider"
+			if err := b.Store.Update(func(s *State) error {
+				s.Providers = append(s.Providers, second)
+				client := s.Clients["codex"]
+				client.Mode = mode
+				client.ProviderIDs = []string{first.ID}
+				client.ModelIDs = []string{first.ID + "/fixture-model"}
+				client.ActiveProviderID = first.ID
+				client.DefaultModel = first.ID + "/fixture-model"
+				if mode == "aggregate" {
+					client.ProviderIDs = append(client.ProviderIDs, second.ID)
+					client.ModelIDs = append(client.ModelIDs, second.ID+"/fixture-model")
+				}
+				s.Clients["codex"] = client
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := b.syncClient(t.Context(), "codex", false); err != nil {
+				t.Fatal(err)
+			}
+			if err := b.Store.Update(func(s *State) error {
+				client := s.Clients["codex"]
+				client.ActiveProviderID = second.ID
+				client.DefaultModel = second.ID + "/fixture-model"
+				if mode == "direct" {
+					client.ProviderIDs = []string{second.ID}
+					client.ModelIDs = []string{second.ID + "/fixture-model"}
+				}
+				s.Clients["codex"] = client
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			result, err := b.syncClient(t.Context(), "codex", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result["requiresRestart"] != true {
+				t.Fatalf("%s default route change did not request a CLI restart: %v", mode, result)
+			}
+		})
+	}
+}
+
 func TestChatStreamRequestsUpstreamUsage(t *testing.T) {
 	b := syncStatusBackend(t)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

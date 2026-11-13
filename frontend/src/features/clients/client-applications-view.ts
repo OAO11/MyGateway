@@ -29,7 +29,6 @@ export function createClientApplicationsView({getState,esc,icon,routing,syncBadg
   for(const button of queryAll('[data-action="toggle-client-config"][data-client="'+client+'"]'))button.setAttribute('aria-expanded','false');
  }
  function leave(){
-  for(const el of queryAll('[data-client-config]'))close(el.dataset.clientConfig);
   open.clear();
  }
  return{render,capture,toggle,close,leave};

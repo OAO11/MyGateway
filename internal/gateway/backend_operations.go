@@ -120,7 +120,7 @@ func (b *Backend) syncClient(ctx context.Context, id string, restoring bool) (M,
 			if err != nil {
 				return nil, err
 			}
-			requiresRestart = before["model_provider"] != "my_gateway" || before["model_catalog_json"] != nil || !sameConfig(getField(before, []string{"model_providers", "my_gateway"}), getField(after, []string{"model_providers", "my_gateway"}), "json")
+			requiresRestart = before["model_provider"] != "my_gateway" || before["model"] != after["model"] || before["model_catalog_json"] != nil || !sameConfig(getField(before, []string{"model_providers", "my_gateway"}), getField(after, []string{"model_providers", "my_gateway"}), "json")
 		}
 	}
 	force := false

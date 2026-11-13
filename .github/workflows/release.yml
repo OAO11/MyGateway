@@ -210,6 +210,8 @@ jobs:
           $notes = @(
             '## Changes',
             '',
+            '- Detect Codex default-model changes and request a CLI restart so the selected provider route takes effect.',
+            '- Collapse client configuration silently during navigation without animating the visible panel closed first.',
             '- Refresh cached client-page markup when navigating away or back, so configuration panels stay collapsed on return while unsaved routing drafts remain available.',
             '- Show automatic synchronization only on the client currently being synchronized; unrelated and unconfigured clients retain their actual status.',
             '- Allow multiple provider accounts to share an upstream URL, with separate names and independently encrypted API keys.',

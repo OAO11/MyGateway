@@ -14,11 +14,11 @@ function fixture(){
 test('refresh on the clients page preserves expanded configuration',()=>{
  const {view,details}=fixture();view.capture();assert.ok(details().every(tag=>/ open>/.test(tag)));view.capture();assert.ok(details().every(tag=>/ open>/.test(tag)));
 });
-test('leaving clients collapses all panels before a refresh can recapture them',()=>{
- const {view,elements,buttons,details}=fixture();view.capture();view.leave();view.capture();
- assert.ok(elements.every(el=>!el.open));assert.ok(buttons.every(button=>button.expanded==='false'));assert.ok(details().every(tag=>!(/ open>/.test(tag))));
+test('leaving clients clears expanded state without visibly closing panels before navigation',()=>{
+ const {view,elements,buttons,details}=fixture();view.capture();view.leave();
+ assert.ok(elements.every(el=>el.open));assert.ok(buttons.every(button=>button.expanded==='true'));assert.ok(details().every(tag=>!(/ open>/.test(tag))));
  assert.match(view.render(),/Unsaved draft/);
 });
 test('clients can be expanded again after returning and will collapse on the next departure',()=>{
- const {view,details}=fixture();view.leave();view.toggle('codex');view.capture();assert.match(details().find(tag=>tag.includes('id="client-config-codex"')),/ open>/);view.leave();assert.ok(details().every(tag=>!(/ open>/.test(tag))));
+ const {view,elements,details}=fixture();view.leave();elements.forEach(element=>{element.open=false;});view.toggle('codex');view.capture();assert.match(details().find(tag=>tag.includes('id="client-config-codex"')),/ open>/);view.leave();assert.ok(details().every(tag=>!(/ open>/.test(tag))));
 });
