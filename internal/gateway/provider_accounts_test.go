@@ -1,11 +1,15 @@
 package gateway
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -98,6 +102,16 @@ func TestProviderCanStoreTwentyEncryptedKeysAndRejectTwentyOne(t *testing.T) {
 		t.Fatalf("public snapshot omitted the key count: %s", public)
 	}
 
+	if strings.Contains(string(public), "keyCiphers") || strings.Contains(string(public), `"secret"`) {
+		t.Fatal("public snapshot exposes encrypted key fields")
+	}
+	tooMany := append(append([]string(nil), keys...), "multi-key-21")
+	if _, err = b.Invoke(t.Context(), "saveProvider", M{
+		"name": "Too many keys", "baseUrl": "https://shared.example/v1",
+		"protocols": []string{"responses"}, "keys": tooMany,
+	}); err == nil || !strings.Contains(err.Error(), "最多添加20个") {
+		t.Fatalf("expected the 21st key to be rejected, got %v", err)
+	}
 	dir, codec := b.Store.Dir, b.Store.codec
 	if err := b.Store.Close(); err != nil {
 		t.Fatal(err)
@@ -116,13 +130,6 @@ func TestProviderCanStoreTwentyEncryptedKeysAndRejectTwentyOne(t *testing.T) {
 		t.Fatalf("reopened keys = %v, error = %v", reopenedKeys, err)
 	}
 
-	tooMany := append(append([]string(nil), keys...), "multi-key-21")
-	if _, err = b.Invoke(t.Context(), "saveProvider", M{
-		"name": "Too many keys", "baseUrl": "https://shared.example/v1",
-		"protocols": []string{"responses"}, "keys": tooMany,
-	}); err == nil {
-		t.Fatal("expected the 21st key to be rejected")
-	}
 }
 
 func TestSavingProviderAppendsKeysAndKeepsLegacyKey(t *testing.T) {
@@ -209,9 +216,12 @@ func TestStoreMigrationKeepsLegacySingleProviderKey(t *testing.T) {
 
 func TestProviderDiscoveryRequestsEveryKeyAndMergesModels(t *testing.T) {
 	calls := map[string]int{}
+	var mu sync.Mutex
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := r.Header.Get("Authorization")
+		mu.Lock()
 		calls[key]++
+		mu.Unlock()
 		if r.URL.Path != "/v1/models" {
 			t.Errorf("unexpected path: %s", r.URL.Path)
 		}
@@ -240,5 +250,239 @@ func TestProviderDiscoveryRequestsEveryKeyAndMergesModels(t *testing.T) {
 	}
 	if len(models) != 3 || !ids["model-alpha"] || !ids["model-beta"] || !ids["shared-model"] {
 		t.Fatalf("discovery did not merge/deduplicate both catalogs: %+v", models)
+	}
+}
+
+func multiKeyProvider(t *testing.T, b *Backend, baseURL string, keys ...string) Provider {
+	t.Helper()
+	result, err := b.Invoke(t.Context(), "saveProvider", M{"name": "Managed " + ID("")[:6], "baseUrl": baseURL, "protocols": []string{"responses"}, "keys": keys})
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider, err := ProviderByID(b.Store.Snapshot(), str(object(result)["id"]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return provider
+}
+
+func TestProviderInputCannotInjectKeyCiphers(t *testing.T) {
+	b := syncStatusBackend(t)
+	result, err := b.Invoke(t.Context(), "saveProvider", M{
+		"name": "Injected", "baseUrl": "https://shared.example/v1", "protocols": []string{"responses"},
+		"key": "real-key", "secret": "garbage", "keyCiphers": []string{"garbage"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider, err := ProviderByID(b.Store.Snapshot(), str(object(result)["id"]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := b.Store.Secrets(provider)
+	if err != nil || len(keys) != 1 || keys[0] != "real-key" {
+		t.Fatalf("stored keys = %v, error = %v; input ciphertext must be ignored", keys, err)
+	}
+}
+
+func TestSavedProviderKeysCanBeRemovedReplacedAndDeduplicated(t *testing.T) {
+	b := syncStatusBackend(t)
+	provider := multiKeyProvider(t, b, "https://shared.example/v1", "key-a", "key-b", "key-b", "key-c")
+	keys, err := b.Store.Secrets(provider)
+	if err != nil || strings.Join(keys, ",") != "key-a,key-b,key-c" {
+		t.Fatalf("duplicate keys were stored: %v, error = %v", keys, err)
+	}
+	// The editor reveals one saved key by position.
+	revealed, err := b.Invoke(t.Context(), "getProviderKey", map[string]any{"id": provider.ID, "index": 2})
+	if err != nil || str(revealed.(M)["key"]) != "key-c" {
+		t.Fatalf("revealed key = %v, error = %v", revealed, err)
+	}
+	// Rotate: drop the dead primary key, keep the third, re-enter an existing key and add a new one.
+	edit := M{"id": provider.ID, "name": provider.Name, "baseUrl": provider.BaseURL, "protocols": []string{"responses"}, "keepKeys": []any{float64(2)}, "keys": []any{"key-c", "key-d"}}
+	if _, err = b.Invoke(t.Context(), "saveProvider", edit); err != nil {
+		t.Fatal(err)
+	}
+	provider, _ = ProviderByID(b.Store.Snapshot(), provider.ID)
+	keys, err = b.Store.Secrets(provider)
+	if err != nil || strings.Join(keys, ",") != "key-c,key-d" {
+		t.Fatalf("keys after rotation = %v, error = %v", keys, err)
+	}
+	if primary, _ := b.Store.Secret(provider); primary != "key-c" {
+		t.Fatalf("primary key = %q, want the first kept key", primary)
+	}
+	edit["keepKeys"], edit["keys"] = []any{float64(5)}, []any{}
+	if _, err = b.Invoke(t.Context(), "saveProvider", edit); err == nil {
+		t.Fatal("expected a stale saved-key index to be rejected")
+	}
+	edit["keepKeys"] = []any{}
+	if _, err = b.Invoke(t.Context(), "saveProvider", edit); err == nil {
+		t.Fatal("expected removing every key to be rejected")
+	}
+	// Toggling a provider sends neither keys nor keepKeys and must not touch its keys.
+	if _, err = b.Invoke(t.Context(), "saveProvider", M{"id": provider.ID, "name": provider.Name, "baseUrl": provider.BaseURL, "protocols": []string{"responses"}, "enabled": false}); err != nil {
+		t.Fatal(err)
+	}
+	provider, _ = ProviderByID(b.Store.Snapshot(), provider.ID)
+	if keys, _ = b.Store.Secrets(provider); strings.Join(keys, ",") != "key-c,key-d" {
+		t.Fatalf("keys changed by an unrelated save: %v", keys)
+	}
+}
+
+func TestPartialDiscoveryFailureKeepsLocalModels(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "Bearer dead" {
+			w.WriteHeader(401)
+			return
+		}
+		io.WriteString(w, `{"data":[{"id":"from-live"}]}`)
+	}))
+	defer server.Close()
+	b := syncStatusBackend(t)
+	input := M{"name": "Partial", "baseUrl": server.URL + "/v1", "protocols": []string{"responses"}, "keys": []string{"dead", "live"}, "models": []M{{"id": "only-on-dead", "listed": true}}}
+	result, err := b.Invoke(t.Context(), "discover", input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{}
+	for _, model := range object(result)["models"].([]Model) {
+		ids = append(ids, model.ID)
+	}
+	if strings.Join(ids, ",") != "from-live,only-on-dead" {
+		t.Fatalf("models = %v, want the local model kept after a partial failure", ids)
+	}
+	if warning := str(object(result)["warning"]); !strings.Contains(warning, "第1个 API Key") || !strings.Contains(warning, "401") {
+		t.Fatalf("warning = %q", warning)
+	}
+	input["keys"] = []string{"dead"}
+	if _, err = b.Invoke(t.Context(), "discover", input); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("total failure error = %v", err)
+	}
+}
+
+func TestEmptyCatalogIsNotReportedAsFailure(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `{"data":[]}`) }))
+	defer server.Close()
+	result, err := syncStatusBackend(t).Invoke(t.Context(), "discover", M{"name": "Empty", "baseUrl": server.URL + "/v1", "protocols": []string{"responses"}, "keys": []string{"a", "b"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if models := object(result)["models"].([]Model); len(models) != 0 || object(result)["warning"] != nil {
+		t.Fatalf("empty catalogue result = %v", result)
+	}
+}
+
+func TestGatewayFallsBackToNextProviderKey(t *testing.T) {
+	b := syncStatusBackend(t)
+	var mu sync.Mutex
+	seen := []string{}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		mu.Lock()
+		seen = append(seen, key)
+		mu.Unlock()
+		if key != "good-key" {
+			w.WriteHeader(401)
+			io.WriteString(w, `{"error":"bad key"}`)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"id":"ok"}`)
+	}))
+	defer upstream.Close()
+	ciphers := []string{}
+	for _, key := range []string{"dead-key", "good-key"} {
+		cipher, err := b.Store.Encrypt(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ciphers = append(ciphers, cipher)
+	}
+	if err := b.Store.Update(func(s *State) error {
+		s.Providers[0].BaseURL, s.Providers[0].Secret, s.Providers[0].KeyCiphers = upstream.URL, ciphers[0], ciphers[1:]
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.setClient(syncStatusPayload("codex")); err != nil {
+		t.Fatal(err)
+	}
+	h := http.Header{"Authorization": []string{"Bearer " + b.Store.Snapshot().GatewayToken}}
+	for i := 0; i < 2; i++ {
+		if w := gatewayRequest(t, b, "p_123456789abc/fixture-model", h.Clone()); w.Code != 200 || w.Body.String() != `{"id":"ok"}` {
+			t.Fatalf("request %d = %d %q, want the response obtained with the second key", i, w.Code, w.Body.String())
+		}
+	}
+	// The first request tries both keys; the second starts with the key that worked.
+	if strings.Join(seen, ",") != "dead-key,good-key,good-key" {
+		t.Fatalf("upstream keys used = %v", seen)
+	}
+}
+
+func TestUnreadableExtraKeyDoesNotBlockStartupOrRequests(t *testing.T) {
+	b := syncStatusBackend(t)
+	provider := multiKeyProvider(t, b, "https://shared.example/v1", "primary-key")
+	if err := b.Store.Update(func(s *State) error {
+		for i := range s.Providers {
+			if s.Providers[i].ID == provider.ID {
+				s.Providers[i].KeyCiphers = []string{"garbage"}
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	provider, _ = ProviderByID(b.Store.Snapshot(), provider.ID)
+	if key, err := b.Store.Secret(provider); err != nil || key != "primary-key" {
+		t.Fatalf("primary key = %q, error = %v", key, err)
+	}
+	dir, codec := b.Store.Dir, b.Store.codec
+	if err := b.Store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := OpenStore(dir, codec)
+	if err != nil {
+		t.Fatalf("an unreadable extra key blocked startup: %v", err)
+	}
+	defer reopened.Close()
+	provider, _ = ProviderByID(reopened.Snapshot(), provider.ID)
+	if keys, err := reopened.Secrets(provider); err != nil || len(keys) != 1 || keys[0] != "primary-key" {
+		t.Fatalf("keys after reopen = %v, error = %v", keys, err)
+	}
+	if _, err = reopened.Secret(Provider{}); err == nil {
+		t.Fatal("a provider without keys must fail locally instead of sending an empty credential")
+	}
+}
+
+func TestSchemaVersionOnlyRisesWhileExtraKeysAreStored(t *testing.T) {
+	b := syncStatusBackend(t)
+	version := func() (v int) {
+		t.Helper()
+		db, err := sql.Open("sqlite", filepath.Join(b.Store.Dir, "gateway.sqlite"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if err = db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	provider := multiKeyProvider(t, b, "https://shared.example/v1", "only-key")
+	if got := version(); got != 1 {
+		t.Fatalf("single-key schema version = %d, want 1 so older builds can still open it", got)
+	}
+	edit := M{"id": provider.ID, "name": provider.Name, "baseUrl": provider.BaseURL, "protocols": []string{"responses"}, "keys": []string{"second-key"}}
+	if _, err := b.Invoke(t.Context(), "saveProvider", edit); err != nil {
+		t.Fatal(err)
+	}
+	if got := version(); got != 2 {
+		t.Fatalf("multi-key schema version = %d, want 2", got)
+	}
+	edit["keepKeys"], edit["keys"] = []any{float64(0)}, []any{}
+	if _, err := b.Invoke(t.Context(), "saveProvider", edit); err != nil {
+		t.Fatal(err)
+	}
+	if got := version(); got != 1 {
+		t.Fatalf("schema version after removing extra keys = %d, want 1", got)
 	}
 }

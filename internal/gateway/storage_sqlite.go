@@ -36,8 +36,7 @@ func openSettingsDB(dir string) (*sql.DB, error) {
  CREATE TABLE IF NOT EXISTS models(provider_id TEXT NOT NULL REFERENCES providers(id) ON DELETE CASCADE,id TEXT NOT NULL,position INTEGER NOT NULL,config TEXT NOT NULL,PRIMARY KEY(provider_id,id));
  CREATE TABLE IF NOT EXISTS clients(id TEXT PRIMARY KEY,config TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS sync_status(client TEXT PRIMARY KEY,config TEXT NOT NULL);
- CREATE TABLE IF NOT EXISTS scripts(id TEXT PRIMARY KEY,position INTEGER NOT NULL,cipher TEXT NOT NULL);
- PRAGMA user_version=2;`)
+ CREATE TABLE IF NOT EXISTS scripts(id TEXT PRIMARY KEY,position INTEGER NOT NULL,cipher TEXT NOT NULL);`)
 	if e != nil {
 		db.Close()
 		return nil, e
@@ -157,11 +156,22 @@ func (s *Store) load() error {
 		if e != nil {
 			return e
 		}
-		for _, key := range keys {
-			p.KeyCiphers = append(p.KeyCiphers, str(key["secret_cipher"]))
+		if p.Secret != "" {
+			if _, e = s.codec.Decrypt(p.Secret); e != nil {
+				return e
+			}
 		}
-		if _, e = s.Secrets(p); e != nil {
-			return e
+		p.KeyCiphers = nil
+		for _, key := range keys {
+			// An unreadable extra key is dropped instead of blocking startup.
+			if cipher := str(key["secret_cipher"]); cipher != "" {
+				if _, e := s.codec.Decrypt(cipher); e == nil {
+					p.KeyCiphers = append(p.KeyCiphers, cipher)
+				}
+			}
+		}
+		if p.Secret == "" && len(p.KeyCiphers) > 0 {
+			p.Secret, p.KeyCiphers = p.KeyCiphers[0], p.KeyCiphers[1:]
 		}
 		models, e := queryMaps(tx, "SELECT config FROM models WHERE provider_id=? ORDER BY position", p.ID)
 		if e != nil {
@@ -226,6 +236,17 @@ func (s *Store) persist(state State) error {
 		return e
 	}
 	if _, e = tx.Exec("INSERT INTO settings(key,value) VALUES('state',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", string(meta)); e != nil {
+		return e
+	}
+	// Builds before multi-key support refuse schema version 2, so only claim it while
+	// extra keys are actually stored; they can still open a single-key database.
+	schema := 1
+	for _, p := range providers {
+		if len(p.KeyCiphers) > 0 {
+			schema = 2
+		}
+	}
+	if _, e = tx.Exec(fmt.Sprintf("PRAGMA user_version=%d", schema)); e != nil {
 		return e
 	}
 	for position, p := range providers {

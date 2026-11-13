@@ -14,7 +14,7 @@ const localDate=()=>{const d=new Date();return`${d.getFullYear()}-${String(d.get
 export function createGlobalLogsView({api,esc,icon,toast,getState=()=>({})}){
  const selects=createHistorySelects(),dates=createDatePickers();
  const initial=()=>({range:'today',from:localDate(),to:localDate(),client:'all',provider:'all',model:'all',status:'all',search:'',requestId:'',upstreamRequestId:'',tab:'requests',page:1,pageSize:10});
- let filters=initial(),data=null,dataSelection='',error='',loading=false,serial=0,automatic=true,viewport=null,focus=null,deleting=false,advanced=false;
+ let filters=initial(),data=null,dataSelection='',error='',loading=false,serial=0,automatic=true,viewport=null,focus=null,deleting=false,advanced=false,advancedToggledAt=0;
  const selectedIds=new Set();
  const selection=()=>JSON.stringify({...filters,page:undefined,pageSize:undefined});
  const context=()=>JSON.stringify(filters);
@@ -84,8 +84,9 @@ export function createGlobalLogsView({api,esc,icon,toast,getState=()=>({})}){
  async function handle(target,event:{detail?:number}={}){
   const button=target.closest('[data-global-action]');if(!button||button.disabled||loading||deleting)return false;const action=button.dataset.globalAction;
   if(action==='advanced'){
-   if(event.detail>1)return false;
-   advanced=!advanced;
+   // Only the second half of an accidental double-click is ignored; a deliberate follow-up click still toggles.
+   const now=Date.now();if(event.detail>1&&now-advancedToggledAt<250)return false;
+   advancedToggledAt=now;advanced=!advanced;
    const form=button.closest('#global-log-filter-form');
    const panel=form?.querySelector('.global-log-filter-advanced');
    if(panel)panel.hidden=!advanced;

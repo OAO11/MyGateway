@@ -58,3 +58,16 @@ test('a repeated click from a double-click does not immediately collapse advance
  assert.equal(panel.hidden,false);
  assert.equal(attributes.get('aria-expanded'),'true');
 });
+
+test('a deliberate later click still collapses advanced filters even when the browser counts it as a multi-click',async()=>{
+ const view=createGlobalLogsView({api:async()=>({rows:[],page:1,pageCount:1}),esc:String,icon:()=>'',toast:()=>{},getState:()=>({})});
+ const panel={hidden:true};
+ const button={dataset:{globalAction:'advanced'},disabled:false,innerHTML:'',closest:selector=>selector==='#global-log-filter-form'?{querySelector:()=>panel}:null,setAttribute(){}};
+ const target={closest:()=>button},realNow=Date.now;
+ let now=1000;Date.now=()=>now;
+ try{
+  await view.handle(target,{detail:1});assert.equal(panel.hidden,false);
+  now+=400;await view.handle(target,{detail:2});assert.equal(panel.hidden,true);
+  now+=400;await view.handle(target,{detail:3});assert.equal(panel.hidden,false);
+ }finally{Date.now=realNow;}
+});

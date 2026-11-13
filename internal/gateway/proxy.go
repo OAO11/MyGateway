@@ -34,6 +34,34 @@ type Gateway struct {
 	client    *http.Client
 	Scripts   ScriptRouter
 	OnChange  func()
+	keyMu     sync.Mutex
+	lastKey   map[string]string
+}
+
+// keyOrder lists a provider's encrypted keys, starting with the one that last worked.
+func (g *Gateway) keyOrder(p Provider) []string {
+	ciphers := providerCiphers(p)
+	g.keyMu.Lock()
+	last := g.lastKey[p.ID]
+	g.keyMu.Unlock()
+	if i := slices.Index(ciphers, last); i > 0 {
+		ciphers = append([]string{last}, slices.Delete(ciphers, i, i+1)...)
+	}
+	return ciphers
+}
+func (g *Gateway) rememberKey(id, cipher string) {
+	g.keyMu.Lock()
+	defer g.keyMu.Unlock()
+	if g.lastKey == nil {
+		g.lastKey = map[string]string{}
+	}
+	g.lastKey[id] = cipher
+}
+
+// keyRejected reports upstream statuses that depend on the key (bad or unauthorised key,
+// model not served by that key's group, rate limit), where another key may succeed.
+func keyRejected(status int) bool {
+	return slices.Contains([]int{401, 403, 404, 429, 503}, status)
 }
 
 func NewGateway(store *Store, usage *UsageDB) *Gateway {
@@ -323,42 +351,68 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		reject(400, "上游指向网关自身，已拒绝循环请求")
 		return
 	}
-	key, e := g.store.Secret(p)
-	if e != nil {
-		reject(500, "无法解密供应商凭据")
-		return
-	}
-	secrets = append(secrets, key)
-	headers := AuthHeaders(p, key)
-	if scripted {
-		var release func()
-		target, headers, release, e = g.Scripts.Target(req.Context(), p, endpoint, req.URL.RawQuery, req.Header)
-		if e != nil {
-			reject(503, e.Error())
-			return
-		}
-		defer release()
+	ciphers := g.keyOrder(p)
+	if scripted && len(ciphers) > 1 {
+		// A bound script authenticates upstream itself with the primary key.
+		ciphers = providerCiphers(p)[:1]
 	}
 	ctx, cancel := context.WithCancel(req.Context())
 	defer cancel()
-	out, e := http.NewRequestWithContext(ctx, "POST", target, bytes.NewReader(payload))
-	if e != nil {
-		reject(400, "上游请求地址无效")
-		return
-	}
-	out.Header = headers
-	out.Header.Set("Content-Type", "application/json")
-	forwardClientHeaders(out.Header, req.Header)
-	if protocol == "messages" && out.Header.Get("anthropic-version") == "" {
-		out.Header.Set("anthropic-version", "2023-06-01")
-	}
-	res, e := g.client.Do(out)
-	if e != nil {
-		row["outcome"] = "network_error"
-		if req.Context().Err() != nil {
-			row["outcome"] = "cancelled"
+	var res *http.Response
+	for attempt, cipher := range ciphers {
+		last := attempt == len(ciphers)-1
+		key, e := g.store.Decrypt(cipher)
+		if e != nil {
+			if last {
+				break
+			}
+			continue
 		}
-		reject(502, "上游连接失败："+SanitizeError(e.Error(), secrets...))
+		secrets = append(secrets, key)
+		headers := AuthHeaders(p, key)
+		if scripted {
+			var release func()
+			target, headers, release, e = g.Scripts.Target(req.Context(), p, endpoint, req.URL.RawQuery, req.Header)
+			if e != nil {
+				reject(503, e.Error())
+				return
+			}
+			defer release()
+		}
+		out, e := http.NewRequestWithContext(ctx, "POST", target, bytes.NewReader(payload))
+		if e != nil {
+			reject(400, "上游请求地址无效")
+			return
+		}
+		out.Header = headers
+		out.Header.Set("Content-Type", "application/json")
+		forwardClientHeaders(out.Header, req.Header)
+		if protocol == "messages" && out.Header.Get("anthropic-version") == "" {
+			out.Header.Set("anthropic-version", "2023-06-01")
+		}
+		attemptRes, e := g.client.Do(out)
+		if e != nil {
+			row["outcome"] = "network_error"
+			if req.Context().Err() != nil {
+				row["outcome"] = "cancelled"
+			}
+			reject(502, "上游连接失败："+SanitizeError(e.Error(), secrets...))
+			return
+		}
+		if keyRejected(attemptRes.StatusCode) && !last {
+			// Nothing has been sent to the client yet, so the next key can take over.
+			_, _ = io.Copy(io.Discard, io.LimitReader(attemptRes.Body, 64<<10))
+			attemptRes.Body.Close()
+			continue
+		}
+		if !keyRejected(attemptRes.StatusCode) {
+			g.rememberKey(p.ID, cipher)
+		}
+		res = attemptRes
+		break
+	}
+	if res == nil {
+		reject(500, "无法解密供应商凭据")
 		return
 	}
 	defer res.Body.Close()

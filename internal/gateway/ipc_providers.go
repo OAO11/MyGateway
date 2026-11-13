@@ -6,17 +6,27 @@ import (
 	errors "errors"
 	fmt "fmt"
 	strings "strings"
+	sync "sync"
 	time "time"
 )
 
 func (b *Backend) invokeProviders(ctx context.Context, method string, payload any, input M) (any, error) {
 	switch method {
 	case "getProviderKey":
-		p, e := ProviderByID(b.Store.Snapshot(), str(payload))
+		// Accepts a provider id (primary key) or {id,index} for one saved key.
+		id, index := str(payload), 0
+		if _, ok := payload.(map[string]any); ok {
+			id, index = str(input["id"]), integer(input["index"])
+		}
+		p, e := ProviderByID(b.Store.Snapshot(), id)
 		if e != nil {
 			return nil, e
 		}
-		key, e := b.Store.Secret(p)
+		ciphers := providerCiphers(p)
+		if index < 0 || index >= len(ciphers) {
+			return nil, errors.New("API Key 不存在，请重新打开供应商")
+		}
+		key, e := b.Store.Decrypt(ciphers[index])
 		return M{"key": key}, e
 	case "saveProviderOrder":
 		var order []string
@@ -70,47 +80,72 @@ func (b *Backend) invokeProviders(ctx context.Context, method string, payload an
 		if LoopbackURL(p.BaseURL, state.Port) {
 			return nil, errors.New("上游不能指向本工具自身")
 		}
-		var keys []string
-		if rawKeys, hasKeys := input["keys"]; hasKeys {
-			keys, e = providerKeyValues(rawKeys)
-			if e == nil && prior != nil {
-				var saved []string
-				saved, e = b.Store.Secrets(*prior)
-				keys = append(saved, keys...)
-			}
-		} else if key := strings.TrimSpace(str(input["key"])); key != "" {
-			keys = []string{key}
-		} else if prior != nil {
-			keys, e = b.Store.Secrets(*prior)
-		}
+		keys, e := b.providerKeySet(input, prior)
 		if e != nil {
 			return nil, e
-		}
-		if len(keys) > MaxProviderKeys {
-			return nil, errors.New("同一供应商最多添加20个 API Key")
 		}
 		if len(keys) == 0 {
 			return nil, errors.New("请先输入 API Key")
 		}
+		// Keys are queried concurrently so a slow upstream costs one timeout, not one per key.
+		catalogs, errs := make([][]any, len(keys)), make([]error, len(keys))
+		client := b.Network.Client(20 * time.Second)
+		slots := make(chan struct{}, 4)
+		var wg sync.WaitGroup
+		for i := range keys {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				select {
+				case slots <- struct{}{}:
+					defer func() { <-slots }()
+				case <-ctx.Done():
+					errs[i] = ctx.Err()
+					return
+				}
+				catalogs[i], errs[i] = Discover(ctx, p, keys[i].plain, client)
+			}()
+		}
+		wg.Wait()
+		if e := ctx.Err(); e != nil {
+			return nil, e
+		}
 		items := []any{}
 		failures := []string{}
 		for i, key := range keys {
-			catalog, err := Discover(ctx, p, key, b.Network.Client(20*time.Second))
-			if err != nil {
-				failures = append(failures, fmt.Sprintf("第%d个 API Key：%s", i+1, err.Error()))
+			if errs[i] != nil {
+				failures = append(failures, key.label+"："+errs[i].Error())
 				continue
 			}
-			items = append(items, catalog...)
+			items = append(items, catalogs[i]...)
 		}
-		if len(items) == 0 {
+		if len(failures) == len(keys) {
+			if len(keys) == 1 {
+				return nil, errs[0]
+			}
 			return nil, errors.New("所有 API Key 获取模型列表失败：" + strings.Join(failures, "；"))
 		}
 		models, e := MergeDiscovered(p.Models, items)
-		result := M{"models": models, "lastDiscovery": Now()}
-		if len(failures) > 0 {
-			result["warning"] = "部分 API Key 获取模型列表失败：" + strings.Join(failures, "；")
+		if e != nil {
+			return nil, e
 		}
-		return result, e
+		result := M{"lastDiscovery": Now()}
+		if len(failures) > 0 {
+			// A failed key may be the only one serving some local models, so absence from
+			// the surviving catalogues proves nothing: keep them as they were.
+			seen := map[string]bool{}
+			for _, m := range models {
+				seen[m.ID] = true
+			}
+			for _, m := range p.Models {
+				if !seen[m.ID] {
+					models = append(models, m)
+				}
+			}
+			result["warning"] = "部分 API Key 获取模型列表失败，本地已有模型已保留：" + strings.Join(failures, "；")
+		}
+		result["models"] = models
+		return result, nil
 	case "checkProviders":
 		return b.checkProviders(ctx, stringsOf(payload))
 	case "importProviders":
@@ -128,6 +163,7 @@ func (b *Backend) invokeProviders(ctx context.Context, method string, payload an
 			p := object(raw)
 			delete(p, "id")
 			delete(p, "hasKey")
+			delete(p, "keyCount")
 			p["key"] = ""
 		}
 		data, _ := json.MarshalIndent(M{"providers": items}, "", "  ")
@@ -136,4 +172,68 @@ func (b *Backend) invokeProviders(ctx context.Context, method string, payload an
 	default:
 		return nil, errors.New("未知操作：" + method)
 	}
+}
+
+type providerKey struct{ cipher, plain, label string }
+
+// providerKeySet resolves the keys a save or discovery request refers to: the saved keys
+// the editor kept (all of them unless keepKeys is sent), then newly typed keys, without
+// duplicates. A legacy single "key" replaces the saved keys.
+func (b *Backend) providerKeySet(input M, prior *Provider) ([]providerKey, error) {
+	fresh, e := providerKeyValues(input["keys"])
+	if e != nil {
+		return nil, e
+	}
+	_, hasKeys := input["keys"]
+	_, hasKeep := input["keepKeys"]
+	replace := false
+	if key := strings.TrimSpace(str(input["key"])); !hasKeys && key != "" {
+		fresh, replace = []string{key}, !hasKeep
+	}
+	keys := []providerKey{}
+	seen := map[string]bool{}
+	if prior != nil && !replace {
+		ciphers := providerCiphers(*prior)
+		keep := make([]int, len(ciphers))
+		for i := range keep {
+			keep[i] = i
+		}
+		if hasKeep {
+			keep = nil
+			used := map[int]bool{}
+			if decode(input["keepKeys"], &keep) != nil {
+				return nil, errors.New("API Key 列表无效")
+			}
+			for _, i := range keep {
+				if i < 0 || i >= len(ciphers) || used[i] {
+					return nil, errors.New("已保存的 API Key 已变化，请重新打开供应商")
+				}
+				used[i] = true
+			}
+		}
+		for _, i := range keep {
+			plain, e := b.Store.Decrypt(ciphers[i])
+			if e != nil {
+				return nil, fmt.Errorf("已保存的第%d个 API Key 无法解密，请将其移除后重试", i+1)
+			}
+			if !seen[plain] {
+				seen[plain] = true
+				keys = append(keys, providerKey{cipher: ciphers[i], plain: plain, label: fmt.Sprintf("已保存的第%d个 API Key", i+1)})
+			}
+		}
+	}
+	for i, plain := range fresh {
+		if !seen[plain] {
+			seen[plain] = true
+			label := fmt.Sprintf("第%d个 API Key", i+1)
+			if prior != nil && !replace {
+				label = "新输入的" + label
+			}
+			keys = append(keys, providerKey{plain: plain, label: label})
+		}
+	}
+	if len(keys) > MaxProviderKeys {
+		return nil, fmt.Errorf("同一供应商最多添加%d个 API Key", MaxProviderKeys)
+	}
+	return keys, nil
 }

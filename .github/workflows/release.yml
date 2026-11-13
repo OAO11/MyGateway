@@ -210,6 +210,13 @@ jobs:
           $notes = @(
             '## Changes',
             '',
+            '- Switch menus instantly: paint the target page from cached data and refresh in the background instead of waiting for the backend.',
+            '- Manage saved provider API keys: reveal or remove each saved key, append new ones, and store duplicates only once.',
+            '- Fall back to the next provider key when the upstream rejects or rate-limits one (401/403/404/429/503), and remember the key that last worked.',
+            '- Query provider keys concurrently during model discovery without blocking other actions; keep local models when only some keys fail, and accept empty catalogues.',
+            '- Ignore encrypted key fields in provider input, drop unreadable extra keys instead of failing startup, and never send an empty credential upstream.',
+            '- Keep single-key databases readable by earlier versions; accept key lists when importing providers.',
+            '- Only ignore an immediate repeated click on Global Logs advanced filters; fix padding and focus handling for appended key rows.',
             '- Allow up to 20 API keys per provider, encrypt each key at rest, and fetch and merge model catalogues across all saved and newly appended keys.',
             '- Update the page style context before React navigation so returning to the Clients menu does not flash the installed-client pressed background.',
             '- Ignore the second click in a double-click on Global Logs advanced filters so the panel stays open.',

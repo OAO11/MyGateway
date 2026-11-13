@@ -101,21 +101,35 @@ const clientApplications=createClientApplicationsView({getState:()=>clientUpdate
 function clientsPage(){return heading('客户端','管理本机客户端的安装、版本与模型接入。')+clientApplications.render();}
 const settingsView=createSettingsView({getState:()=>state,esc,heading,names,visibleClientIds,icon});
 function settingsPage(){return settingsView.render();}
-const reactModules:ReactModules=mountReactModules({activePage:page,providerCount:0,menuOrder:undefined},target=>action(async()=>{navigate(target);await refresh();}));
+const reactModules:ReactModules=mountReactModules({activePage:page,providerCount:0,menuOrder:undefined},target=>action(()=>navigate(target)));
 const providerSorting=mountProviderSorting({root:query('#content')!,getOrder:()=>state.providers.map(provider=>provider.id),save:order=>api('saveProviderOrder',order),onSaved:()=>toast('供应商顺序已保存'),onError:error=>toast(error.message,true),onSettled:()=>refresh(),onCancel:()=>render()});
 function renderUpdateNotice(){
  const slot=$('#app-update-notice');if(!slot)return;
  const html=renderAppUpdateNotice(state?.appUpdate,esc,icon);
  slot.innerHTML=html;slot.hidden=!html;
 }
-function navigate(target){if(page===target)return;const pageMarkup=clientPageMarkupForNavigation(page,target,{captureDraft:()=>clientRouting.capture(),collapse:()=>clientApplications.leave(),render:clientsPage});if(target==='clients')clientRouting.scrollToTop();page=target;applyPageContext(page,{body:document.body,breadcrumb:$('#breadcrumb'),names:pageNames});reactModules.update({activePage:page,providerCount:state?.providers.length??0,menuOrder:state?.menuOrder,...(pageMarkup===undefined?{}:{pageMarkup})});}
-function renderNow(){
- if(!state||confirmationUI.isOpen()||sessionsView.isDeleting()||providerSorting.isActive())return;
+// Switching pages paints the target at once from data already in memory; the snapshot and
+// page queries then run in the background and repaint only what changed. Waiting for them
+// first left the old page on screen (under the new page's styles) for a whole IPC round trip.
+function navigate(target){
+ if(page===target)return refresh();
+ const pageMarkup=clientPageMarkupForNavigation(page,target,{captureDraft:()=>clientRouting.capture(),collapse:()=>clientApplications.leave(),render:clientsPage});
+ const content=$('#content');settingsView.captureControls();providersView.captureViewport(content);sessionsView.captureViewport(content);usageView.captureViewport(content);globalLogsView.captureViewport(content);scriptsView.captureViewport(content);modelPlazaView.captureViewport(content);
+ page=target;applyPageContext(page,{body:document.body,breadcrumb:$('#breadcrumb'),names:pageNames});
+ // Start loading first so the immediate paint shows the page's loading state instead of an empty one.
+ const pending=refresh();
+ if(!renderNow({capture:false}))reactModules.update({activePage:page,providerCount:state?.providers.length??0,menuOrder:state?.menuOrder,...(pageMarkup===undefined?{}:{pageMarkup})});
+ $('#content')?.scrollTo({top:0,left:0,behavior:'instant'});
+ if(target==='clients')clientRouting.scrollToTop();
+ return pending;
+}
+function renderNow({capture=true}={}){
+ if(!state||confirmationUI.isOpen()||sessionsView.isDeleting()||providerSorting.isActive())return false;
  applyPageContext(page,{body:document.body,breadcrumb:$('#breadcrumb'),names:pageNames});
- reactModules.update({activePage:page,providerCount:state.providers.length,menuOrder:state.menuOrder});
  renderUpdateNotice();
  const gatewayAddress=query('#gateway-address');if(gatewayAddress)gatewayAddress.textContent='本地网关 · 127.0.0.1:'+state.runtime.port;
- const content=$('#content');settingsView.captureControls();if(page==='clients')clientApplications.capture();clientRouting.capture();providersView.captureViewport(content);sessionsView.captureViewport(content);usageView.captureViewport(content);globalLogsView.captureViewport(content);scriptsView.captureViewport(content);modelPlazaView.captureViewport(content);
+ // navigate() captures the outgoing page itself; the DOM still shows that page, not this one.
+ const content=$('#content');if(capture){settingsView.captureControls();if(page==='clients')clientApplications.capture();clientRouting.capture();providersView.captureViewport(content);sessionsView.captureViewport(content);usageView.captureViewport(content);globalLogsView.captureViewport(content);scriptsView.captureViewport(content);modelPlazaView.captureViewport(content);}
  const toggle=$('#gateway-toggle');toggle.classList.toggle('is-running',state.runtime.running);toggle.classList.toggle('is-stopped',!state.runtime.running);toggle.setAttribute('aria-pressed',String(state.runtime.running));toggle.setAttribute('aria-label',state.runtime.running?'关闭本地网关':'开启本地网关');toggle.title=state.runtime.running?'关闭本地网关':'开启本地网关';
  $('#runtime').className='status-pill'+(state.runtime.running?'':' off');
  $('#runtime').innerHTML=`<span class="dot"></span>${state.runtime.running?'本地网关运行中':'网关已停止'}`;
@@ -125,13 +139,16 @@ function renderNow(){
  reactModules.update({activePage:page,providerCount:state.providers.length,menuOrder:state.menuOrder,pageMarkup:markup});
  hydrateIcons();settingsView.restoreControls(content,page==='settings');clientRouting.restore();if(page==='providers')providersView.restoreViewport(content);if(page==='sessions')sessionsView.restoreViewport(content);if(page==='usage')usageView.restoreViewport(content);if(page==='global-logs')globalLogsView.restoreViewport(content);if(page==='scripts')scriptsView.restoreViewport(content);if(page==='models')modelPlazaView.restoreViewport(content);
  renderedPage=page;renderedViewKey=backgroundViewKey(state,page);
+ return true;
 }
-const pointerRenderGate=createPointerRenderGate(renderNow);
+const pointerRenderGate=createPointerRenderGate(()=>{renderNow();});
 function render(){pointerRenderGate.request();}
 const refreshController=createRefreshController({refresh:refreshCurrent,onError:error=>toast(error.message,true),isHidden:()=>document.hidden});
 function refresh(options={}){return refreshController.run(options);}
 async function refreshCurrent({live=false}={}){
- const target=page,next=await api('snapshot');state=next;renderUpdateNotice();
+ // Page data does not depend on the snapshot, so an explicit refresh loads both at once.
+ const target=page,early=live?null:target==='usage'?usageView.refresh({live:true}):target==='global-logs'?globalLogsView.refresh({live}):null;
+ const next=await api('snapshot');state=next;renderUpdateNotice();
  if(target!==page)return;
  if(live&&document.hidden){refreshController.notify();return;}
  const key=backgroundViewKey(state,target);
@@ -141,26 +158,33 @@ async function refreshCurrent({live=false}={}){
   const statusKey=JSON.stringify(state.sessionStatus);
   if(!live||statusKey!==sessionsStatusKey){await sessionsView.refresh();sessionsStatusKey=statusKey;}
  }
- if(target==='usage')await usageView.refresh({live:true});
- if(target==='global-logs')await globalLogsView.refresh({live});
+ if(target==='usage')await (early||usageView.refresh({live:true}));
+ if(target==='global-logs')await (early||globalLogsView.refresh({live}));
  if(target==='scripts')await scriptsView.refresh(state.providers,{live:true});
  if(target!==page)return;
  if(!$('#provider-dialog').open&&!(page==='settings'&&['gateway-port','network-mode','network-mode-trigger','network-proxy','github-update-token'].includes((document.activeElement as HTMLElement)?.id)))render();
 }
-function openProvider(id: string = undefined,client='codex',chooseModels=false){clientSetupTarget=chooseModels?client:null;draft=id?structuredClone(state.providers.find(p=>p.id===id)):{name:'',kind:'custom',baseUrl:'',authMode:'bearer',protocols:['responses','messages','chat'],models:[],enabled:true,keyCount:0};draft.models=draft.models.map(prepareModelLimits);const f=$('#provider-form');providerSelects.reset();f.reset();formField(f,"name").value=draft.name;formField(f,"baseUrl").value=draft.baseUrl;formField(f,"authMode").value=draft.authMode;for(const p of ['responses','messages','chat'])formField(f,p).checked=draft.protocols.includes(p);Array.from(queryAll('#provider-key-list .provider-key-row')).slice(1).forEach(row=>row.remove());resetProviderKey();query('#provider-api-key').placeholder=draft.keyCount?'输入新 API Key，保存后追加到已有 '+draft.keyCount+' 个 Key':'sk-…（仅在本机加密保存）';updateProviderKeyCount();$('#provider-title').textContent=id?'编辑供应商':'添加供应商';$('#form-error').textContent='';modelEditor.load();$('#provider-dialog').showModal();providerSelects.restore(f,'provider');hydrateIcons();formField(f,'name').focus({preventScroll:true});f.querySelector<HTMLElement>('.dialog-scroll').scrollTo({top:0,left:0,behavior:'instant'});$('#provider-dialog').scrollTop=0;if(chooseModels&&id)action(()=>modelEditor.openPicker());}
-function savedProviderKeyCount(){return Number(draft?.keyCount??(draft?.hasKey?1:0));}
-function updateProviderKeyCount(){const saved=savedProviderKeyCount(),inputs=Array.from(queryAll('[data-provider-key]')),entered=inputs.filter(input=>(input as HTMLInputElement).value.trim()).length,total=saved+entered;query('#provider-key-count').textContent=total>=20?'最多添加20个 API Key':draft?.id?`已保存 ${saved} 个，新增 ${entered} 个（共 ${total}/20）`:`${entered}/20 个 API Key`;query('#add-provider-key').disabled=saved+inputs.length>=20;inputs.forEach(input=>{(input as HTMLInputElement).disabled=saved>=20;});}
-function resetProviderKey(){queryAll('[data-provider-key]').forEach(input=>{(input as HTMLInputElement).type='password';(input as HTMLInputElement).value='';});queryAll('[data-provider-key-toggle]').forEach(button=>{button.setAttribute('aria-pressed','false');button.setAttribute('aria-label','显示 API Key');button.title='显示 API Key';button.innerHTML=icon('eye');});}
+function openProvider(id: string = undefined,client='codex',chooseModels=false){clientSetupTarget=chooseModels?client:null;draft=id?structuredClone(state.providers.find(p=>p.id===id)):{name:'',kind:'custom',baseUrl:'',authMode:'bearer',protocols:['responses','messages','chat'],models:[],enabled:true,keyCount:0};draft.models=draft.models.map(prepareModelLimits);const f=$('#provider-form');providerSelects.reset();f.reset();formField(f,"name").value=draft.name;formField(f,"baseUrl").value=draft.baseUrl;formField(f,"authMode").value=draft.authMode;for(const p of ['responses','messages','chat'])formField(f,p).checked=draft.protocols.includes(p);resetProviderKey();renderSavedProviderKeys();query('#provider-api-key').placeholder=draft.keyCount?'输入要追加的新 API Key（可留空）':'sk-…（仅在本机加密保存）';updateProviderKeyCount();$('#provider-title').textContent=id?'编辑供应商':'添加供应商';$('#form-error').textContent='';modelEditor.load();$('#provider-dialog').showModal();providerSelects.restore(f,'provider');hydrateIcons();formField(f,'name').focus({preventScroll:true});f.querySelector<HTMLElement>('.dialog-scroll').scrollTo({top:0,left:0,behavior:'instant'});$('#provider-dialog').scrollTop=0;if(chooseModels&&id)action(()=>modelEditor.openPicker());}
+const MAX_PROVIDER_KEYS=20;
+const keyToggle=(label='显示 API Key')=>`<button type="button" class="provider-key-toggle" data-provider-key-toggle aria-label="${label}" aria-pressed="false" title="${label}">${icon('eye')}</button>`;
+function savedProviderKeyRows(){return Array.from(queryAll('[data-saved-key]')) as HTMLElement[];}
+// Saved keys stay encrypted in the backend: each row only carries its position and loads the value when revealed.
+function renderSavedProviderKeys(){const list=query('#provider-key-list'),first=list.querySelector('.provider-key-row'),count=Number(draft?.keyCount??(draft?.hasKey?1:0));for(let index=0;index<count;index++){const row=document.createElement('div'),label=`已保存的第 ${index+1} 个 API Key`;row.className='provider-key-row';row.dataset.savedKey=String(index);row.innerHTML=`<span class="provider-key-field"><input name="key" data-saved-key-input type="password" readonly autocomplete="off" spellcheck="false" aria-label="${label}" placeholder="${label}（点击右侧图标查看）">${keyToggle()}</span><button type="button" class="icon-button provider-key-remove" data-remove-provider-key aria-label="移除${label}" title="移除这个已保存的 API Key，保存供应商后生效">${icon('x')}</button>`;list.insertBefore(row,first);}}
+function updateProviderKeyCount(){const saved=savedProviderKeyRows().length,inputs=Array.from(queryAll('[data-provider-key]')),entered=inputs.filter(input=>input.value.trim()).length,total=saved+entered;query('#provider-key-count').textContent=draft?.id?`保留已保存 ${saved} 个，新增 ${entered} 个（共 ${total}/${MAX_PROVIDER_KEYS}）`:`${entered}/${MAX_PROVIDER_KEYS} 个 API Key`;query('#add-provider-key').disabled=saved+inputs.length>=MAX_PROVIDER_KEYS;inputs.forEach(input=>{input.disabled=saved>=MAX_PROVIDER_KEYS;});}
+function setProviderKeyVisible(button:HTMLElement,input:HTMLInputElement,show:boolean){input.type=show?'text':'password';const label=show?'隐藏 API Key':'显示 API Key';button.setAttribute('aria-pressed',String(show));button.setAttribute('aria-label',label);button.title=label;button.innerHTML=icon(show?'eye-off':'eye');}
+function resetProviderKey(){const first=query('#provider-api-key');queryAll('#provider-key-list .provider-key-row').forEach(row=>{if(!row.contains(first))row.remove();});first.value='';first.disabled=false;setProviderKeyVisible(query('#provider-key-toggle'),first,false);}
 $('#provider-dialog').addEventListener('close',resetProviderKey);
-query('#add-provider-key').addEventListener('click',()=>{const list=query('#provider-key-list'),saved=savedProviderKeyCount();if(saved+list.querySelectorAll('[data-provider-key]').length>=20){query('#form-error').textContent='同一供应商最多添加20个 API Key';return;}const row=document.createElement('div');row.className='provider-key-row';row.innerHTML=`<span class="provider-key-field"><input name="key" data-provider-key type="password" autocomplete="new-password" spellcheck="false" placeholder="输入要追加的 API Key"><button type="button" class="provider-key-toggle" data-provider-key-toggle aria-label="显示 API Key" aria-pressed="false" title="显示 API Key">${icon('eye')}</button></span><button type="button" class="icon-button provider-key-remove" data-remove-provider-key aria-label="移除这行 API Key" title="移除这行 API Key">${icon('x')}</button>`;list.append(row);updateProviderKeyCount();row.querySelector<HTMLInputElement>('[data-provider-key]').focus();});
+query('#add-provider-key').addEventListener('click',()=>{const list=query('#provider-key-list');if(savedProviderKeyRows().length+list.querySelectorAll('[data-provider-key]').length>=MAX_PROVIDER_KEYS){query('#form-error').textContent=`同一供应商最多添加${MAX_PROVIDER_KEYS}个 API Key`;return;}const row=document.createElement('div');row.className='provider-key-row';row.innerHTML=`<span class="provider-key-field"><input name="key" data-provider-key type="password" autocomplete="new-password" spellcheck="false" aria-label="要追加的 API Key" placeholder="输入要追加的 API Key">${keyToggle()}</span><button type="button" class="icon-button provider-key-remove" data-remove-provider-key aria-label="移除这行 API Key" title="移除这行 API Key">${icon('x')}</button>`;list.append(row);updateProviderKeyCount();row.querySelector<HTMLInputElement>('[data-provider-key]').focus();});
 query('#provider-key-list').addEventListener('input',updateProviderKeyCount);
-query('#provider-key-list').addEventListener('click',event=>{const button=eventElement(event)?.closest<HTMLButtonElement>('button');if(!button)return;const row=button.closest<HTMLElement>('.provider-key-row');if(button.hasAttribute('data-remove-provider-key')){row?.remove();updateProviderKeyCount();return;}if(button.hasAttribute('data-provider-key-toggle')){const input=row?.querySelector<HTMLInputElement>('[data-provider-key]');if(!input)return;const show=input.type==='password';input.type=show?'text':'password';const label=show?'隐藏 API Key':'显示 API Key';button.setAttribute('aria-pressed',String(show));button.setAttribute('aria-label',label);button.title=label;button.innerHTML=icon(show?'eye-off':'eye');}});
-function readDraft(){const f=$('#provider-form');return {...draft,name:formField(f,"name").value,baseUrl:formField(f,"baseUrl").value,keys:Array.from(queryAll('[data-provider-key]')).map(input=>(input as HTMLInputElement).value.trim()).filter(Boolean),authMode:formField(f,"authMode").value,protocols:['responses','messages','chat'].filter(p=>formField(f,p).checked)};}
+query('#provider-key-list').addEventListener('click',event=>{const button=eventElement(event)?.closest<HTMLButtonElement>('button');if(!button)return;const row=button.closest<HTMLElement>('.provider-key-row');if(button.hasAttribute('data-remove-provider-key')){row?.remove();updateProviderKeyCount();return;}if(!button.hasAttribute('data-provider-key-toggle'))return;const input=row?.querySelector<HTMLInputElement>('input');if(!input)return;const show=input.type==='password',owner=draft,saved=row.dataset.savedKey;if(!show||saved===undefined||input.value){setProviderKeyVisible(button,input,show);return;}action(async()=>{button.disabled=true;try{const result=await api('getProviderKey',{id:owner.id,index:Number(saved)});if(draft!==owner||!row.isConnected)return;input.value=result.key;setProviderKeyVisible(button,input,true);}finally{button.disabled=false;}});});
+// One label wraps the whole key list; without this a click on the counter, the help text or a gap would move focus to the first row.
+query('#provider-key-list').closest('label')?.addEventListener('click',event=>{if(!eventElement(event)?.closest('input,button'))event.preventDefault();});
+function readDraft(){const f=$('#provider-form');return {...draft,name:formField(f,"name").value,baseUrl:formField(f,"baseUrl").value,keys:Array.from(queryAll('[data-provider-key]')).map(input=>input.value.trim()).filter(Boolean),...(draft?.id?{keepKeys:savedProviderKeyRows().map(row=>Number(row.dataset.savedKey))}:{}),authMode:formField(f,"authMode").value,protocols:['responses','messages','chat'].filter(p=>formField(f,p).checked)};}
 async function updateClient(c,patch){const r=await api('setClient',{client:c,...state.clients[c],...patch});await refresh();showAutoSync(r);}
 async function doSync(c){if(!await confirmAction(`接管 ${names[c]} 配置？`,'将先加密备份当前文件，再合并模型连接与列表配置。\n权限、MCP 和其他无关设置会保留。首次接入需重启客户端；已接入的 Codex 可通过 /model 刷新模型。'))return;const r=await api('sync',c);if(r.cancelled)return;toast(r.message);await refresh();}
 async function restore(c){if(!await confirmAction(`恢复 ${names[c]} 原配置？`,'恢复首次接管前的网关受管字段，保留后来修改的其他设置。遇到受管字段冲突会再次确认。'))return;const result=await api('restore',c);if(result.cancelled)return;toast(result.message||'原配置已恢复，请重启客户端');await refresh();}
 document.addEventListener('click',e=>{const b=eventElement(e)?.closest<HTMLButtonElement>('[data-action]');if(!b||b.disabled)return;action(async()=>{switch(b.dataset.action){
- case 'page':if(b.dataset.logScope==='all')globalLogsView.resetFilters();navigate(b.dataset.page);await refresh();break;
+ case 'page':if(b.dataset.logScope==='all')globalLogsView.resetFilters();await navigate(b.dataset.page);break;
  case 'provider-first':providersView.goToPage(1);render();break;
  case 'provider-prev':providersView.movePage(-1);render();break;
  case 'provider-page':providersView.goToPage(Number(b.dataset.providerPageNum));render();break;
@@ -190,7 +214,7 @@ document.addEventListener('click',e=>{const b=eventElement(e)?.closest<HTMLButto
  case 'install-app-update':{if(appUpdateBusy(state.appUpdate))break;state.appUpdate={...state.appUpdate,status:'downloading',downloaded:0,progress:0,total:0,retrying:false,attempt:1,error:''};render();try{await api('installAppUpdate');}finally{await refresh();}break;}
  case 'add':openProvider();break;
  case 'edit':openProvider(b.dataset.id);break;
- case 'client-models':navigate('clients');await refresh();break;
+ case 'client-models':await navigate('clients');break;
  case 'start-gateway':if(!state.runtime.running)await api('toggleGateway');await refresh();break;
  case 'enable':{const p=state.providers.find(p=>p.id===b.dataset.id);await api('saveProvider',{...p,enabled:!p.enabled});clientRouting.reset();await refresh();toast('供应商状态已保存；客户端配置可在客户端页同步');break;}
  case 'delete':case 'delete-providers':{b.disabled=true;try{const batch=b.dataset.action==='delete-providers',r=await api(batch?'deleteProviders':'deleteProvider',batch?providersView.selection():b.dataset.id);if(!r.cancelled){clientRouting.reset();await refresh();toast((batch?'已删除 '+r.count+' 个供应商':'供应商已删除')+'，请在客户端页同步受影响的配置');}}finally{if(b.isConnected)b.disabled=false;}}break;

@@ -293,7 +293,8 @@ func (b *Backend) Invoke(ctx context.Context, method string, payload any) (any, 
 	stop := context.AfterFunc(b.ctx, cancel)
 	defer stop()
 	// Prompt answers and reads use a separate path so a confirmation cannot deadlock the UI.
-	read := slices.Contains([]string{"getProviderKey", "snapshot", "usageQuery", "sessions", "sessionTranscript", "scriptList", "scriptGet", "scriptLogs", "browseFiles", "chooseFileDirectory", "chooseFile", "copySession", "openData", "scriptOpenDirectory", "showClientErrorDetails"}, method)
+	// discover only reads the store and may wait on the network, so it must not hold the mutation lock.
+	read := slices.Contains([]string{"getProviderKey", "discover", "snapshot", "usageQuery", "sessions", "sessionTranscript", "scriptList", "scriptGet", "scriptLogs", "browseFiles", "chooseFileDirectory", "chooseFile", "copySession", "openData", "scriptOpenDirectory", "showClientErrorDetails"}, method)
 	// npm and version checks must not hold the configuration mutation lock.
 	// Keep the entire batch (including gaps between clients) exclusive, and
 	// reject duplicate management calls instead of queueing stale operations.
@@ -349,38 +350,25 @@ func (b *Backend) saveProvider(input M) (M, error) {
 	if LoopbackURL(p.BaseURL, state.Port) {
 		return nil, errors.New("上游不能指向本工具自身")
 	}
-	if rawKeys, hasKeys := input["keys"]; hasKeys {
-		newKeys, err := providerKeyValues(rawKeys)
-		if err != nil {
-			return nil, err
-		}
-		keyCiphers := make([]string, 0, 1+len(p.KeyCiphers)+len(newKeys))
-		if p.Secret != "" {
-			keyCiphers = append(keyCiphers, p.Secret)
-		}
-		keyCiphers = append(keyCiphers, p.KeyCiphers...)
-		if len(keyCiphers)+len(newKeys) > MaxProviderKeys {
-			return nil, errors.New("同一供应商最多添加20个 API Key")
-		}
-		for _, key := range newKeys {
-			cipher, err := b.Store.Encrypt(key)
-			if err != nil {
-				return nil, err
-			}
-			keyCiphers = append(keyCiphers, cipher)
-		}
-		if len(keyCiphers) > 0 {
-			p.Secret, p.KeyCiphers = keyCiphers[0], slices.Clone(keyCiphers[1:])
-		}
-	} else if key := strings.TrimSpace(str(input["key"])); key != "" {
-		p.Secret, e = b.Store.Encrypt(key)
-		p.KeyCiphers = nil
-		if e != nil {
-			return nil, e
-		}
+	keys, e := b.providerKeySet(input, prior)
+	if e != nil {
+		return nil, e
 	}
-	if p.Secret == "" {
+	if len(keys) == 0 {
 		return nil, errors.New("请输入上游 API Key")
+	}
+	ciphers := make([]string, 0, len(keys))
+	for _, key := range keys {
+		if key.cipher == "" {
+			if key.cipher, e = b.Store.Encrypt(key.plain); e != nil {
+				return nil, e
+			}
+		}
+		ciphers = append(ciphers, key.cipher)
+	}
+	p.Secret, p.KeyCiphers = ciphers[0], nil
+	if len(ciphers) > 1 {
+		p.KeyCiphers = ciphers[1:]
 	}
 	e = b.Store.Update(func(s *State) error {
 		for _, other := range s.Providers {

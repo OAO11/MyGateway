@@ -251,7 +251,9 @@ func PrepareProvider(input M, prior *Provider) (Provider, error) {
 	} else {
 		p.ID = "p_" + ID("")[:12]
 		p.CreatedAt = Now()
+		// Ciphertext is never accepted from input; only saveProvider and import encrypt keys.
 		p.Secret = ""
+		p.KeyCiphers = nil
 	}
 	seen := map[string]bool{}
 	if p.Models == nil {
@@ -320,12 +322,18 @@ func (s *Store) Update(fn func(*State) error) error {
 	s.state = next
 	return nil
 }
-func (s *Store) Secrets(p Provider) ([]string, error) {
+
+// providerCiphers lists a provider's encrypted keys in priority order.
+func providerCiphers(p Provider) []string {
 	ciphers := make([]string, 0, 1+len(p.KeyCiphers))
 	if p.Secret != "" {
 		ciphers = append(ciphers, p.Secret)
 	}
-	ciphers = append(ciphers, p.KeyCiphers...)
+	return append(ciphers, p.KeyCiphers...)
+}
+func (s *Store) Decrypt(cipher string) (string, error) { return s.codec.Decrypt(cipher) }
+func (s *Store) Secrets(p Provider) ([]string, error) {
+	ciphers := providerCiphers(p)
 	keys := make([]string, 0, len(ciphers))
 	for _, cipher := range ciphers {
 		key, err := s.codec.Decrypt(cipher)
@@ -336,12 +344,14 @@ func (s *Store) Secrets(p Provider) ([]string, error) {
 	}
 	return keys, nil
 }
+
+// Secret returns the primary key only, so one unreadable extra key cannot break requests.
 func (s *Store) Secret(p Provider) (string, error) {
-	keys, err := s.Secrets(p)
-	if err != nil || len(keys) == 0 {
-		return "", err
+	ciphers := providerCiphers(p)
+	if len(ciphers) == 0 {
+		return "", errors.New("供应商未配置 API Key")
 	}
-	return keys[0], nil
+	return s.codec.Decrypt(ciphers[0])
 }
 func (s *Store) Encrypt(key string) (string, error) {
 	if key == "" || len(key) > 8192 || strings.ContainsAny(key, "\r\n") {

@@ -444,9 +444,23 @@ func (b *Backend) importProviders(ctx context.Context) (any, error) {
 		if LoopbackURL(p.BaseURL, state.Port) {
 			return nil, errors.New("上游不能指向网关自身")
 		}
-		p.Secret, e = b.Store.Encrypt(strings.TrimSpace(str(input["key"])))
+		keys, e := b.providerKeySet(input, nil)
 		if e != nil {
 			return nil, e
+		}
+		if len(keys) == 0 {
+			return nil, errors.New("供应商 " + p.Name + " 缺少 API Key，未导入任何供应商")
+		}
+		for i, key := range keys {
+			cipher, e := b.Store.Encrypt(key.plain)
+			if e != nil {
+				return nil, e
+			}
+			if i == 0 {
+				p.Secret = cipher
+			} else {
+				p.KeyCiphers = append(p.KeyCiphers, cipher)
+			}
 		}
 		if names[strings.ToLower(p.Name)] {
 			return nil, errors.New("名称重复，未导入任何供应商")
