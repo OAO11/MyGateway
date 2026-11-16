@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createOverviewView} from '../src/features/workbench/overview-view.ts';
 import {createClientApplicationsView} from '../src/features/clients/client-applications-view.ts';
-import {CLIENT_IDS} from '../src/core/client-registry.ts';
+import {APP_IDS,CLIENT_IDS} from '../src/core/client-registry.ts';
 
 const esc=value=>String(value??'');
 function snapshot(installed=[]){
@@ -25,12 +25,11 @@ test('workbench ends with clients and omits the bottom supplier list',()=>{
  }
 });
 
-test('workbench clients follow the same installed-first order as the clients menu',()=>{
+test('the clients menu only lists detected applications in registry order',()=>{
  for(const installed of [[],['claude','codex','opencode'],['codex'],['pi','gemini','codex'],['opencode','pi']]){
   const state=snapshot(installed);
-  const cards=ids(overview(state),'data-client-card');
   const menu=ids(applications(state),'data-client-app');
-  assert.deepEqual(cards,menu.filter(id=>cards.includes(id)),JSON.stringify(installed));
+  assert.deepEqual(menu,APP_IDS.filter(id=>installed.includes(id)),JSON.stringify(installed));
  }
 });
 

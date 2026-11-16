@@ -1,13 +1,29 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createSettingsView} from '../src/features/settings/settings-view.ts';
+import {installedClientIds} from '../src/core/client-registry.ts';
 
-function settings(status='checking',hasToken=false){
- const state={runtime:{port:17890,dataDir:'test-data'},appUpdates:{hasToken},appUpdate:{status,supported:true},backups:[]};
- const view=createSettingsView({getState:()=>state,esc:value=>String(value??''),heading:()=>'',names:{},visibleClientIds:()=>[]});
+function settings(status='checking',hasToken=false,installed=[]){
+ const state={runtime:{port:17890,dataDir:'test-data'},appUpdates:{hasToken},appUpdate:{status,supported:true},backups:[],clientsDetected:Object.fromEntries(installed.map(client=>[client,{installed:true}]))};
+ const view=createSettingsView({getState:()=>state,esc:value=>String(value??''),heading:()=>'',names:{codex:'Codex',claude:'Claude Code'},installedClientIds});
  return {state,view};
 }
 const button=(html,action)=>html.match(new RegExp('<button[^>]*data-action="'+action+'"[^>]*>'))?.[0]??assert.fail('Missing '+action);
+
+test('configuration backups only list installed routing clients',()=>{
+ const {state,view}=settings('idle',false,['codex']);
+ state.backups=[{client:'codex'},{client:'claude'}];
+ const html=view.render();
+ assert.match(html,/<h3>Codex<\/h3>/);
+ assert.doesNotMatch(html,/<h3>Claude Code<\/h3>/);
+ assert.match(html,/data-client="codex"/);
+ assert.doesNotMatch(html,/data-client="claude"/);
+});
+
+test('configuration backups show an empty state when no supported client is installed',()=>{
+ const {view}=settings();
+ assert.match(view.render(),/未检测到已安装且支持配置管理的客户端/);
+});
 
 test('credentials remain editable while checking, including after a failed check',()=>{
  const {state,view}=settings();

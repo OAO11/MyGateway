@@ -17,7 +17,7 @@ import {createClientApplicationsView}from'../features/clients/client-application
 import {createClientUpdateController} from '../features/clients/client-update-controller.ts';
 import{createModelPlazaView}from'../features/models/model-plaza-view.ts';
 import{createSettingsView}from'../features/settings/settings-view.ts';import{createProvidersView}from'../features/providers/providers-view.ts';
-import {CLIENT_LABELS,visibleClientIds}from'../core/client-registry.ts';
+import {CLIENT_LABELS,installedClientIds}from'../core/client-registry.ts';
 import {mountProviderSorting} from '../features/providers/provider-sorting.ts';
 import{createGlobalLogsView}from'../features/logs/global-logs-view.ts';
 import {createClientRoutingView}from'../features/clients/client-routing-view.ts';
@@ -101,7 +101,7 @@ const modelPlazaView=createModelPlazaView({getState:()=>state,esc,icon,heading,s
 const clientRouting=createClientRoutingView({getState:()=>state,esc,icon});
 const clientApplications=createClientApplicationsView({getState:()=>clientUpdates.snapshot(),esc,icon,routing:clientRouting,syncBadge});
 function clientsPage(){return heading('客户端','管理本机客户端的安装、版本与模型接入。')+clientApplications.render();}
-const settingsView=createSettingsView({getState:()=>state,esc,heading,names,visibleClientIds,icon});
+const settingsView=createSettingsView({getState:()=>state,esc,heading,names,installedClientIds,icon});
 function settingsPage(){return settingsView.render();}
 const reactModules:ReactModules=mountReactModules({activePage:page,providerCount:0,menuOrder:undefined},target=>action(()=>navigate(target)));
 const providerSorting=mountProviderSorting({root:query('#content')!,getOrder:()=>state.providers.map(provider=>provider.id),save:order=>api('saveProviderOrder',order),onSaved:()=>toast('供应商顺序已保存'),onError:error=>toast(error.message,true),onSettled:()=>refresh(),onCancel:()=>render()});

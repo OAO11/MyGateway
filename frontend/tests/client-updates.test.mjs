@@ -12,6 +12,26 @@ const esc=value=>String(value??'');
 const view=state=>createClientApplicationsView({getState:()=>state,esc,icon:()=>'',routing:{render:()=>'<button>保存配置</button>'},syncBadge:()=>''});
 const action=(html,name)=>html.match(new RegExp('<button[^>]*data-action="'+name+'"[^>]*data-client="codex"[^>]*>'))?.[0]??assert.fail('missing '+name);
 
+test('the clients page lists detected installed clients only',()=>{
+ const state=snapshot();
+ state.clientsDetected.claude={installed:true,version:'2.0.0',path:'fixture/claude.cmd'};
+ state.clientsDetected.opencode={installed:false,version:'未检测到'};
+ state.clientsDetected.gemini={installed:true,version:'1.0.0',path:'fixture/gemini.cmd'};
+ const html=view(state).render();
+ assert.match(html,/data-client-app="codex"/);
+ assert.match(html,/data-client-app="claude"/);
+ assert.match(html,/data-client-app="gemini"/);
+ assert.doesNotMatch(html,/data-client-app="opencode"|data-client-group="missing"|未安装/);
+});
+
+test('the clients page shows an empty installed state when no clients are detected',()=>{
+ const state=snapshot();state.clientsDetected={};
+ const html=view(state).render();
+ assert.match(html,/尚未检测到已安装的客户端/);
+ assert.doesNotMatch(html,/data-client-app="/);
+ assert.doesNotMatch(html,/data-client-group="missing"|未安装/);
+});
+
 test('the backend updating state locks every configuration entry and shows inline progress',()=>{
  const state=snapshot(),html=view(state).render();
  assert.equal(clientManagementBusy(state),true);

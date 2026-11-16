@@ -16,6 +16,7 @@ export const APP_IDS=Object.keys(CLIENT_REGISTRY);
 export const CLIENT_IDS=['codex','claude','opencode','pi'];
 export const CLIENT_LABELS=Object.fromEntries(APP_IDS.map(id=>[id,CLIENT_REGISTRY[id].label]));
 export const CLIENT_PACKAGES=Object.fromEntries([...CLIENT_IDS,...APP_IDS.filter(id=>!CLIENT_IDS.includes(id))].filter(id=>CLIENT_REGISTRY[id].packageName).map(id=>[id,CLIENT_REGISTRY[id].packageName]));
+export function installedClientIds(state){return APP_IDS.filter(id=>CLIENT_IDS.includes(id)&&state.clientsDetected?.[id]?.installed===true);}
 export function clientProtocol(client,provider,model){
  const entry=CLIENT_REGISTRY[client];if(!entry?.routing)return null;if(entry.protocol)return entry.protocol;
  if(client==='opencode')return model.opencodeProtocol||'chat';
