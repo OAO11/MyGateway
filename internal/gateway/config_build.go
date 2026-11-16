@@ -95,7 +95,7 @@ func BuildClientConfig(client string, state State, paths ClientPaths, current ma
 	if !slices.Contains(RoutingClients, client) {
 		return nil, errors.New("未知客户端")
 	}
-	rows := Routes(state, client, "")
+	rows := clientModelRoutes(state, client, "")
 	if len(rows) == 0 {
 		return nil, errors.New("此客户端没有可用模型，请先选择供应商与模型")
 	}
@@ -104,6 +104,14 @@ func BuildClientConfig(client string, state State, paths ClientPaths, current ma
 		if r.ID == state.Clients[client].DefaultModel {
 			selected = r
 			break
+		}
+	}
+	if def := selected.Model.ReasoningDefault; def != "" && def != "auto" {
+		for _, r := range rows {
+			if r.ID == selected.ID+"?effort="+def {
+				selected = r
+				break
+			}
 		}
 	}
 	root := fmt.Sprintf("http://127.0.0.1:%d", state.Port)
@@ -238,7 +246,15 @@ func BuildClientConfig(client string, state State, paths ClientPaths, current ma
 				providers[key] = M{"name": r.Provider.Name, "npm": map[string]string{"responses": "@ai-sdk/openai", "chat": "@ai-sdk/openai-compatible", "messages": "@ai-sdk/anthropic"}[protocol], "options": M{"baseURL": root + "/opencode/" + r.Provider.ID + "/v1", "apiKey": state.GatewayToken}, "models": M{}}
 			}
 			ctx, _, output := ModelLimits(r.Model)
-			object(object(providers[key])["models"])[r.ID] = M{"id": r.ID, "name": r.Model.DisplayName, "limit": M{"context": ctx, "input": budget(r.Model), "output": output}}
+			variants := M{}
+			for _, level := range r.Model.ReasoningLevels {
+				variants[level] = openCodeEffort(protocol, level)
+			}
+			model := M{"id": r.ID, "name": r.Label, "limit": M{"context": ctx, "input": budget(r.Model), "output": output}, "variants": variants}
+			if def := r.Model.ReasoningDefault; def != "" && def != "auto" {
+				model["options"] = openCodeEffort(protocol, def)
+			}
+			object(object(providers[key])["models"])[r.ID] = model
 		}
 		c["model"] = "my-gateway-" + selected.Provider.ID + "-" + selected.Model.OpenCodeProtocol + "/" + selected.ID
 		c["autoupdate"] = false

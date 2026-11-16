@@ -1,6 +1,6 @@
 import {clientProtocol,CLIENT_LABELS}from'./client-registry.ts';
 export {CLIENT_LABELS}from'./client-registry.ts';
-import {routeId}from'./routing.ts';
+import {routeId,availableModelsFor}from'./routing.ts';
 import {clientVersionProblem}from'./client-versions.ts';
 
 
@@ -9,7 +9,7 @@ export function providerClientStatus(provider,client,modelIds = undefined){
  const name=CLIENT_LABELS[client];if(!name)throw new Error('未知客户端');
  const protocols=provider.protocols||[],models=(provider.models||[]).filter(m=>m.listed!==false);
  const protocolSupported=client==='codex'?protocols.includes('responses'):client==='claude'?protocols.includes('messages'):protocols.some(p=>['chat','responses','messages'].includes(p));
- const candidates=['opencode','pi'].includes(client)?models.filter(m=>protocols.includes(clientProtocol(client,provider,m))):models;
+ const candidates=availableModelsFor({...provider,enabled:true},client);
  const candidateCount=candidates.length,selectedCount=candidates.filter(m=>Array.isArray(modelIds)?modelIds.includes(routeId(provider,m)):m.clients?.includes(client)).length;
  let reason='ready',message=`已为 ${name} 选择 ${selectedCount} 个模型`;
  if(provider.enabled===false){reason='provider_disabled';message='此供应商已停用';}

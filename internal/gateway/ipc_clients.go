@@ -14,7 +14,7 @@ func (b *Backend) invokeClients(ctx context.Context, method string, payload any,
 		b.emit()
 		return M{"autoSync": b.autoSync(ctx, []string{str(input["client"])})}, nil
 	case "sync":
-		return b.syncClient(ctx, str(payload), false)
+		return b.syncClientWithPolicy(ctx, str(payload), false, true)
 	case "restore":
 		return b.syncClient(ctx, str(payload), true)
 	case "refreshClients":

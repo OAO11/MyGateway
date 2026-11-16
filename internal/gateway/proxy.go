@@ -34,34 +34,6 @@ type Gateway struct {
 	client    *http.Client
 	Scripts   ScriptRouter
 	OnChange  func()
-	keyMu     sync.Mutex
-	lastKey   map[string]string
-}
-
-// keyOrder lists a provider's encrypted keys, starting with the one that last worked.
-func (g *Gateway) keyOrder(p Provider) []string {
-	ciphers := providerCiphers(p)
-	g.keyMu.Lock()
-	last := g.lastKey[p.ID]
-	g.keyMu.Unlock()
-	if i := slices.Index(ciphers, last); i > 0 {
-		ciphers = append([]string{last}, slices.Delete(ciphers, i, i+1)...)
-	}
-	return ciphers
-}
-func (g *Gateway) rememberKey(id, cipher string) {
-	g.keyMu.Lock()
-	defer g.keyMu.Unlock()
-	if g.lastKey == nil {
-		g.lastKey = map[string]string{}
-	}
-	g.lastKey[id] = cipher
-}
-
-// keyRejected reports upstream statuses that depend on the key (bad or unauthorised key,
-// model not served by that key's group, rate limit), where another key may succeed.
-func keyRejected(status int) bool {
-	return slices.Contains([]int{401, 403, 404, 429, 503}, status)
 }
 
 func NewGateway(store *Store, usage *UsageDB) *Gateway {
@@ -230,7 +202,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 		rows := []M{}
-		for _, r := range Routes(state, client, pid) {
+		for _, r := range clientModelRoutes(state, client, pid) {
 			rows = append(rows, M{"id": r.ID, "object": "model", "display_name": r.Label, "description": "固定路由到 " + r.Provider.Name})
 		}
 		writeJSON(w, 200, M{"object": "list", "data": rows, "has_more": false})
@@ -321,7 +293,6 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	if body["stream"] == true {
 		row["streaming"] = 1
 	}
-	row["reasoningEffort"] = ReasoningFromRequest(body, protocol)
 	route, e := ResolveRoute(state, client, str(body["model"]), protocol, pid)
 	if e != nil {
 		reject(404, e.Error())
@@ -329,7 +300,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	}
 	p := route.Provider
 	row["providerId"] = p.ID
-	row["provider"] = p.Name
+	row["provider"] = keyRouteLabel(p, routeKeys(p)[route.KeyIndex])
 	row["model"] = route.Model.ID
 	scripted := g.Scripts != nil && g.Scripts.Bound(p.ID)
 	if body["previous_response_id"] != nil && !scripted {
@@ -337,6 +308,14 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	body["model"] = route.Model.RequestModel
+	if route.FixedEffort != "" {
+		applyFixedEffort(body, protocol, route.FixedEffort)
+	}
+	if err := prepareReasoning(body, protocol, route.Model); err != nil {
+		reject(400, err.Error())
+		return
+	}
+	row["reasoningEffort"] = ReasoningFromRequest(body, protocol)
 	if protocol == "chat" && body["stream"] == true {
 		options := object(body["stream_options"])
 		options["include_usage"] = true
@@ -351,68 +330,48 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		reject(400, "上游指向网关自身，已拒绝循环请求")
 		return
 	}
-	ciphers := g.keyOrder(p)
-	if scripted && len(ciphers) > 1 {
-		// A bound script authenticates upstream itself with the primary key.
-		ciphers = providerCiphers(p)[:1]
+	ciphers := providerCiphers(p)
+	if route.KeyIndex < 0 || route.KeyIndex >= len(ciphers) {
+		reject(500, "所选 API Key 不存在，请重新同步客户端")
+		return
 	}
+	cipher := ciphers[route.KeyIndex]
+	key, e := g.store.Decrypt(cipher)
+	if e != nil {
+		reject(500, "无法解密所选供应商凭据")
+		return
+	}
+	secrets = append(secrets, key)
+	headers := AuthHeaders(p, key)
 	ctx, cancel := context.WithCancel(req.Context())
 	defer cancel()
-	var res *http.Response
-	for attempt, cipher := range ciphers {
-		last := attempt == len(ciphers)-1
-		key, e := g.store.Decrypt(cipher)
+	if scripted {
+		var release func()
+		target, headers, release, e = g.Scripts.Target(context.WithValue(ctx, selectedKeyCipherContext{}, cipher), p, endpoint, req.URL.RawQuery, req.Header)
 		if e != nil {
-			if last {
-				break
-			}
-			continue
-		}
-		secrets = append(secrets, key)
-		headers := AuthHeaders(p, key)
-		if scripted {
-			var release func()
-			target, headers, release, e = g.Scripts.Target(req.Context(), p, endpoint, req.URL.RawQuery, req.Header)
-			if e != nil {
-				reject(503, e.Error())
-				return
-			}
-			defer release()
-		}
-		out, e := http.NewRequestWithContext(ctx, "POST", target, bytes.NewReader(payload))
-		if e != nil {
-			reject(400, "上游请求地址无效")
+			reject(503, e.Error())
 			return
 		}
-		out.Header = headers
-		out.Header.Set("Content-Type", "application/json")
-		forwardClientHeaders(out.Header, req.Header)
-		if protocol == "messages" && out.Header.Get("anthropic-version") == "" {
-			out.Header.Set("anthropic-version", "2023-06-01")
-		}
-		attemptRes, e := g.client.Do(out)
-		if e != nil {
-			row["outcome"] = "network_error"
-			if req.Context().Err() != nil {
-				row["outcome"] = "cancelled"
-			}
-			reject(502, "上游连接失败："+SanitizeError(e.Error(), secrets...))
-			return
-		}
-		if keyRejected(attemptRes.StatusCode) && !last {
-			// Nothing has been sent to the client yet, so the next key can take over.
-			_, _ = io.Copy(io.Discard, io.LimitReader(attemptRes.Body, 64<<10))
-			attemptRes.Body.Close()
-			continue
-		}
-		if !keyRejected(attemptRes.StatusCode) {
-			g.rememberKey(p.ID, cipher)
-		}
-		res = attemptRes
-		break
+		defer release()
 	}
-	if res == nil {
-		reject(500, "无法解密供应商凭据")
+	out, e := http.NewRequestWithContext(ctx, "POST", target, bytes.NewReader(payload))
+	if e != nil {
+		reject(400, "上游请求地址无效")
+		return
+	}
+	out.Header = headers
+	out.Header.Set("Content-Type", "application/json")
+	forwardClientHeaders(out.Header, req.Header)
+	if protocol == "messages" && out.Header.Get("anthropic-version") == "" {
+		out.Header.Set("anthropic-version", "2023-06-01")
+	}
+	res, e := g.client.Do(out)
+	if e != nil {
+		row["outcome"] = "network_error"
+		if req.Context().Err() != nil {
+			row["outcome"] = "cancelled"
+		}
+		reject(502, "上游连接失败："+SanitizeError(e.Error(), secrets...))
 		return
 	}
 	defer res.Body.Close()
@@ -619,9 +578,9 @@ func CodexCatalog(state State) M {
 		context, input, _ := ModelLimits(r.Model)
 		levels := []M{}
 		for _, level := range r.Model.ReasoningLevels {
-			levels = append(levels, M{"effort": level, "description": level + " · verify upstream support"})
+			levels = append(levels, M{"effort": codexEffort(level), "description": strings.ToUpper(level) + " · 原样传递给上游"})
 		}
-		reason := resolvedReasoning(r.Model)
+		reason := codexEffort(resolvedReasoning(r.Model))
 		models = append(models, M{"slug": r.ID, "display_name": r.Label, "description": "固定供应商：" + r.Provider.Name, "visibility": "list", "supported_in_api": true, "priority": i + 1, "upgrade": nil, "context_window": context, "max_context_window": context, "auto_compact_token_limit": min(input, context*90/100), "effective_context_window_percent": 100, "default_reasoning_level": reason, "supported_reasoning_levels": levels, "default_reasoning_summary": "none", "supports_reasoning_summaries": false, "support_verbosity": false, "supports_parallel_tool_calls": false, "supports_image_detail_original": false, "supports_search_tool": false, "input_modalities": r.Model.InputModalities, "shell_type": "shell_command", "truncation_policy": M{"mode": "bytes", "limit": 10000}, "experimental_supported_tools": []any{}, "service_tiers": []any{}, "additional_speed_tiers": []any{}, "default_service_tier": nil, "base_instructions": "You are a coding assistant. Follow user instructions and applicable AGENTS.md, inspect before editing, preserve unrelated changes, verify results and never disclose secrets."})
 	}
 	return M{"models": models}

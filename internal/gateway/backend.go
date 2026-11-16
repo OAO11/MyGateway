@@ -358,6 +358,7 @@ func (b *Backend) saveProvider(input M) (M, error) {
 		return nil, errors.New("请输入上游 API Key")
 	}
 	ciphers := make([]string, 0, len(keys))
+	p.KeyRefs = nil
 	for _, key := range keys {
 		if key.cipher == "" {
 			if key.cipher, e = b.Store.Encrypt(key.plain); e != nil {
@@ -365,6 +366,7 @@ func (b *Backend) saveProvider(input M) (M, error) {
 			}
 		}
 		ciphers = append(ciphers, key.cipher)
+		p.KeyRefs = append(p.KeyRefs, KeyRef{ID: key.id, Label: key.label, Legacy: key.legacy})
 	}
 	p.Secret, p.KeyCiphers = ciphers[0], nil
 	if len(ciphers) > 1 {
@@ -378,13 +380,13 @@ func (b *Backend) saveProvider(input M) (M, error) {
 		}
 		for i, other := range s.Providers {
 			if other.ID == p.ID {
+				before := copyOf(*s)
 				s.Providers[i] = p
-				MarkDirty(s)
+				markClientsDirty(s, clientsChangedByProvider(before, *s, p.ID))
 				return nil
 			}
 		}
 		s.Providers = append(s.Providers, p)
-		MarkDirty(s)
 		return nil
 	})
 	if e != nil {
@@ -415,7 +417,8 @@ func (b *Backend) deleteProviders(ctx context.Context, ids []string) (any, error
 		seen[id] = true
 		details = append(details, p.Name)
 	}
-	return b.confirm(ctx, M{"kind": "delete", "title": fmt.Sprintf("删除 %d 个供应商？", len(ids)), "text": "删除所选供应商及模型路由。客户端配置不会自动改写，请在客户端页保存同步。", "warning": "已有会话、用量统计与历史日志保留。", "count": len(ids), "details": details, "detailsLabel": "查看将删除的供应商", "confirmLabel": "删除供应商"}, func(any) (any, error) {
+	affected := clientsUsingProviders(state, ids...)
+	return b.confirm(ctx, M{"kind": "delete", "title": fmt.Sprintf("删除 %d 个供应商？", len(ids)), "text": "删除所选供应商及模型路由。将自动同步使用这些供应商的客户端。", "warning": "已有会话、用量统计与历史日志保留。", "count": len(ids), "details": details, "detailsLabel": "查看将删除的供应商", "confirmLabel": "删除供应商"}, func(any) (any, error) {
 		e := b.Store.Update(func(s *State) error {
 			for _, id := range ids {
 				if _, e := ProviderByID(*s, id); e != nil {
@@ -434,7 +437,7 @@ func (b *Backend) deleteProviders(ctx context.Context, ids []string) (any, error
 				}
 				s.Clients[id] = c
 			}
-			MarkDirty(s)
+			markClientsDirty(s, affected)
 			return nil
 		})
 		if e != nil {
@@ -442,7 +445,7 @@ func (b *Backend) deleteProviders(ctx context.Context, ids []string) (any, error
 		}
 		b.Scripts.Reconcile(b.Gateway.Running())
 		b.emit()
-		return M{"deleted": true, "count": len(ids), "ids": ids}, nil
+		return M{"deleted": true, "count": len(ids), "ids": ids, "autoSync": b.autoSync(ctx, affected)}, nil
 	})
 }
 func (b *Backend) savePort(ctx context.Context, value any) (M, error) {

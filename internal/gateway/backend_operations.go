@@ -35,7 +35,9 @@ func (b *Backend) setClient(input M) error {
 			}
 			for _, m := range p.Models {
 				if m.Listed && slices.Contains(p.Protocols, ClientProtocol(id, p, m)) {
-					available[p.ID+"/"+m.ID] = true
+					for _, k := range routeKeys(p) {
+						available[keyRouteID(p, m, k)] = true
+					}
 				}
 			}
 		}
@@ -90,6 +92,9 @@ func clientVersionProblem(_ string, info M) error {
 	return nil
 }
 func (b *Backend) syncClient(ctx context.Context, id string, restoring bool) (M, error) {
+	return b.syncClientWithPolicy(ctx, id, restoring, false)
+}
+func (b *Backend) syncClientWithPolicy(ctx context.Context, id string, restoring, automatic bool) (M, error) {
 	if !slices.Contains(RoutingClients, id) {
 		return nil, errors.New("未知客户端")
 	}
@@ -123,8 +128,8 @@ func (b *Backend) syncClient(ctx context.Context, id string, restoring bool) (M,
 			requiresRestart = before["model_provider"] != "my_gateway" || before["model"] != after["model"] || before["model_catalog_json"] != nil || !sameConfig(getField(before, []string{"model_providers", "my_gateway"}), getField(after, []string{"model_providers", "my_gateway"}), "json")
 		}
 	}
-	force := false
-	if len(plan.Conflicts) > 0 {
+	force := automatic
+	if len(plan.Conflicts) > 0 && !automatic {
 		fields := []string{}
 		for _, conflict := range plan.Conflicts {
 			fields = append(fields, str(conflict["field"]))
@@ -176,6 +181,9 @@ func (b *Backend) syncClient(ctx context.Context, id string, restoring bool) (M,
 }
 func (b *Backend) autoSync(ctx context.Context, ids []string) []M {
 	results := []M{}
+	if len(ids) == 0 {
+		return results
+	}
 	b.mu.Lock()
 	b.autoState = M{"running": true, "currentClient": "", "results": results}
 	b.mu.Unlock()
@@ -205,7 +213,7 @@ func (b *Backend) autoSync(ctx context.Context, ids []string) []M {
 				continue
 			}
 		}
-		result, e := b.syncClient(ctx, id, restoring)
+		result, e := b.syncClientWithPolicy(ctx, id, restoring, true)
 		status := "synced"
 		if restoring {
 			status = "restored"
@@ -452,6 +460,7 @@ func (b *Backend) importProviders(ctx context.Context) (any, error) {
 			return nil, errors.New("供应商 " + p.Name + " 缺少 API Key，未导入任何供应商")
 		}
 		for i, key := range keys {
+			p.KeyRefs = append(p.KeyRefs, KeyRef{ID: key.id, Label: key.label, Legacy: key.legacy})
 			cipher, e := b.Store.Encrypt(key.plain)
 			if e != nil {
 				return nil, e
@@ -468,7 +477,7 @@ func (b *Backend) importProviders(ctx context.Context) (any, error) {
 		names[strings.ToLower(p.Name)] = true
 		providers = append(providers, p)
 	}
-	e = b.Store.Update(func(s *State) error { s.Providers = append(s.Providers, providers...); MarkDirty(s); return nil })
+	e = b.Store.Update(func(s *State) error { s.Providers = append(s.Providers, providers...); return nil })
 	b.emit()
 	return M{"count": len(providers)}, e
 }

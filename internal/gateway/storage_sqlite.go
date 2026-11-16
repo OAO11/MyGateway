@@ -24,7 +24,7 @@ func openSettingsDB(dir string) (*sql.DB, error) {
 	}
 	db.SetMaxOpenConns(1)
 	var version int
-	if e = db.QueryRow("PRAGMA user_version").Scan(&version); e != nil || version > 2 {
+	if e = db.QueryRow("PRAGMA user_version").Scan(&version); e != nil || version > 3 {
 		db.Close()
 		return nil, errors.New("配置数据库版本不支持，原文件保留")
 	}
@@ -152,7 +152,7 @@ func (s *Store) load() error {
 		}
 		p.Secret = str(row["secret_cipher"])
 		p.Models = []Model{}
-		keys, e := queryMaps(tx, "SELECT secret_cipher FROM provider_keys WHERE provider_id=? ORDER BY position", p.ID)
+		keys, e := queryMaps(tx, "SELECT position,secret_cipher FROM provider_keys WHERE provider_id=? ORDER BY position", p.ID)
 		if e != nil {
 			return e
 		}
@@ -161,17 +161,33 @@ func (s *Store) load() error {
 				return e
 			}
 		}
+		// Normalize identities before dropping unreadable extra keys, preserving their positions.
+		savedRefs := p.KeyRefs
+		p.KeyCiphers = make([]string, len(keys))
+		refs := providerKeyRefs(p)
 		p.KeyCiphers = nil
+		p.KeyRefs = nil
+		if p.Secret != "" && len(refs) > 0 {
+			p.KeyRefs = append(p.KeyRefs, refs[0])
+		}
 		for _, key := range keys {
-			// An unreadable extra key is dropped instead of blocking startup.
+			position := integer(key["position"]) + 1
+			ref := KeyRef{ID: fmt.Sprintf("k_legacy_%d", position+1), Label: fmt.Sprintf("key-%d", position+1)}
+			if position < len(savedRefs) {
+				ref = savedRefs[position]
+			}
 			if cipher := str(key["secret_cipher"]); cipher != "" {
-				if _, e := s.codec.Decrypt(cipher); e == nil {
+				if _, err := s.codec.Decrypt(cipher); err == nil {
 					p.KeyCiphers = append(p.KeyCiphers, cipher)
+					p.KeyRefs = append(p.KeyRefs, ref)
 				}
 			}
 		}
 		if p.Secret == "" && len(p.KeyCiphers) > 0 {
 			p.Secret, p.KeyCiphers = p.KeyCiphers[0], p.KeyCiphers[1:]
+		}
+		if savedRefs == nil && len(p.KeyCiphers) == len(keys) {
+			p.KeyRefs = nil
 		}
 		models, e := queryMaps(tx, "SELECT config FROM models WHERE provider_id=? ORDER BY position", p.ID)
 		if e != nil {
@@ -238,12 +254,15 @@ func (s *Store) persist(state State) error {
 	if _, e = tx.Exec("INSERT INTO settings(key,value) VALUES('state',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", string(meta)); e != nil {
 		return e
 	}
-	// Builds before multi-key support refuse schema version 2, so only claim it while
-	// extra keys are actually stored; they can still open a single-key database.
+	// Older builds cannot preserve stable key identities when editing providers.
+	// Once identities are stored, refuse those builds instead of silently rerouting keys.
 	schema := 1
 	for _, p := range providers {
 		if len(p.KeyCiphers) > 0 {
-			schema = 2
+			schema = max(schema, 2)
+		}
+		if len(p.KeyRefs) > 0 {
+			schema = 3
 		}
 	}
 	if _, e = tx.Exec(fmt.Sprintf("PRAGMA user_version=%d", schema)); e != nil {

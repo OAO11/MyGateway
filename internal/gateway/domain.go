@@ -61,6 +61,7 @@ type Provider struct {
 	LastDiscovery any      `json:"lastDiscovery"`
 	Secret        string   `json:"secret,omitempty"`
 	KeyCiphers    []string `json:"keyCiphers,omitempty"`
+	KeyRefs       []KeyRef `json:"keyRefs,omitempty"`
 	CreatedAt     string   `json:"createdAt"`
 }
 type Client struct {
@@ -257,12 +258,14 @@ func PrepareProvider(input M, prior *Provider) (Provider, error) {
 		p.CreatedAt = prior.CreatedAt
 		p.Secret = prior.Secret
 		p.KeyCiphers = slices.Clone(prior.KeyCiphers)
+		p.KeyRefs = providerKeyRefs(*prior)
 	} else {
 		p.ID = "p_" + ID("")[:12]
 		p.CreatedAt = Now()
 		// Ciphertext is never accepted from input; only saveProvider and import encrypt keys.
 		p.Secret = ""
 		p.KeyCiphers = nil
+		p.KeyRefs = nil
 	}
 	seen := map[string]bool{}
 	if p.Models == nil {
@@ -296,7 +299,11 @@ type Store struct {
 func (s *Store) Snapshot() State { s.mu.RLock(); defer s.mu.RUnlock(); return copyOf(s.state) }
 func (s *Store) Public() M {
 	s.mu.RLock()
-	m := mapOf(s.state)
+	publicState := copyOf(s.state)
+	for i := range publicState.Providers {
+		publicState.Providers[i].KeyRefs = providerKeyRefs(publicState.Providers[i])
+	}
+	m := mapOf(publicState)
 	s.mu.RUnlock()
 	delete(m, "gatewayToken")
 	updates := object(m["appUpdates"])
@@ -411,10 +418,13 @@ func ProviderByID(state State, id string) (Provider, error) {
 }
 
 type Route struct {
-	ID       string   `json:"id"`
-	Label    string   `json:"label"`
-	Provider Provider `json:"provider"`
-	Model    Model    `json:"model"`
+	FixedEffort string   `json:"fixedEffort,omitempty"`
+	KeyID       string   `json:"keyId"`
+	KeyIndex    int      `json:"-"`
+	ID          string   `json:"id"`
+	Label       string   `json:"label"`
+	Provider    Provider `json:"provider"`
+	Model       Model    `json:"model"`
 }
 
 func ClientProtocol(client string, p Provider, m Model) string {
@@ -452,16 +462,18 @@ func Routes(state State, client, pid string) []Route {
 			continue
 		}
 		for _, m := range p.Models {
-			id := p.ID + "/" + m.ID
-			if m.Listed && slices.Contains(p.Protocols, ClientProtocol(client, p, m)) && slices.Contains(c.ModelIDs, id) {
-				out = append(out, Route{ID: id, Label: m.DisplayName + "(" + p.Name + ")", Provider: p, Model: m})
+			for ki, k := range routeKeys(p) {
+				id := keyRouteID(p, m, k)
+				if m.Listed && slices.Contains(p.Protocols, ClientProtocol(client, p, m)) && slices.Contains(c.ModelIDs, id) {
+					out = append(out, Route{ID: id, Label: m.DisplayName + " [" + keyRouteLabel(p, k) + "]", Provider: p, Model: m, KeyID: k.ID, KeyIndex: ki})
+				}
 			}
 		}
 	}
 	return out
 }
 func ResolveRoute(state State, client, id, protocol, pid string) (Route, error) {
-	for _, r := range Routes(state, client, pid) {
+	for _, r := range clientModelRoutes(state, client, pid) {
 		context, _, _ := ModelLimits(r.Model)
 		if r.ID == id || client == "claude" && strings.EqualFold(r.ID+"[1m]", id) && context >= 1000000 {
 			if protocol != ClientProtocol(client, r.Provider, r.Model) {

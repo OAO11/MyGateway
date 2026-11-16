@@ -2,7 +2,7 @@ import {query, queryAll} from '../../dom.ts';
 import {createHistorySelects} from '../../renderer/history-select.ts';
 import {effectiveLimits} from '../../core/model-limits.ts';
 import {autoCompactionHint} from './context-compaction-view.ts';
-import {availableModelsFor, routeId, routesFor} from '../../core/routing.ts';
+import {availableModelsFor, routeId, routesFor, keyLabel} from '../../core/routing.ts';
 
 export function createClientRoutingView({getState, esc, icon}) {
  const selects = createHistorySelects();
@@ -24,7 +24,7 @@ export function createClientRoutingView({getState, esc, icon}) {
  const stateFor = client => ({...getState(), clients: {...getState().clients, [client]: get(client)}});
  const isDirect = client => client !== 'opencode' && get(client).mode === 'direct';
  const selected = (client, provider) => isDirect(client) ? get(client).activeProviderId === provider.id : get(client).providerIds.includes(provider.id);
- const matches = (model, text) => [model.id, model.displayName, model.requestModel].some(value => String(value || '').toLocaleLowerCase().includes(text));
+ const matches = (model, text) => [model.id, model.displayName, model.requestModel, model.routeKey?.label].some(value => String(value || '').toLocaleLowerCase().includes(text));
  function providerRows(client) {
   const ids = new Set(get(client).modelIds), filter = view(client), text = filter.query.trim().toLocaleLowerCase();
   return getState().providers.filter(provider => provider.enabled !== false).map(provider => {
@@ -181,7 +181,7 @@ export function createClientRoutingView({getState, esc, icon}) {
   }).join('');
   const models = active?.models.map(model => {
    const id = routeId(active.provider, model), chosen = active.chosen && ids.has(id);
-   const hint = autoCompactionHint(model, client, rows.map(row => row.model)), name = model.displayName || model.id, request = model.requestModel || model.id;
+   const hint = autoCompactionHint(model, client, rows.map(row => row.model)), name = `${model.displayName || model.id} [${keyLabel(active.provider, model)}]`, request = model.requestModel || model.id;
    return `<label class="client-model-choice ${chosen ? 'is-selected' : ''}"><input type="checkbox" aria-label="选择模型 ${esc(name)}" data-route-model="${esc(id)}" data-provider="${esc(active.provider.id)}" data-client="${client}" ${chosen ? 'checked' : ''}><span class="client-model-name">${esc(name)}${request !== name ? `<small title="实际请求模型">${esc(request)}</small>` : ''}</span><small class="client-model-limits" title="${esc(hint.title)}" data-client-compaction="${esc(id)}" data-client="${client}" data-threshold="${hint.budgetTokens}"><span class="client-context-badge">${model.context1m ? '1M' : Math.round(effectiveLimits(model).contextWindow / 1000) + 'K'} 上下文</span><span>自动压缩 ${hint.budgetTokens?.toLocaleString('en-US') || '待确认'}</span></small></label>`;
   }).join('');
   const status = pending ? '接入选择尚未保存' : state.syncStatus[client]?.dirty ? '供应商或模型有变化，请保存同步更新此客户端' : state.syncStatus[client] ? '已保存接入配置' : '尚未修改此客户端配置';
@@ -196,7 +196,7 @@ export function createClientRoutingView({getState, esc, icon}) {
     <section class="client-model-pane" aria-label="${active ? esc(active.provider.name) + '的模型' : '模型列表'}"><div class="client-picker-heading"><div class="client-model-heading"><h4>${active ? esc(active.provider.name) : '选择模型'}</h4><span>${active ? `已选 ${active.count} / ${active.available.length} 个模型${filter.query.trim() || filter.onlySelected ? ` · 当前显示 ${active.models.length} 个` : ''}` : '在左侧选择供应商查看模型'}</span></div><div class="client-model-bulk"><button type="button" data-client-routing-action="select-models" data-client="${client}" data-provider="${active ? esc(active.provider.id) : ''}" ${active?.models.length ? '' : 'disabled'}>全选${filter.query.trim() || filter.onlySelected ? '结果' : ''}</button><button type="button" data-client-routing-action="clear-models" data-client="${client}" data-provider="${active ? esc(active.provider.id) : ''}" ${active?.models.some(model => active.chosen && ids.has(routeId(active.provider, model))) ? '' : 'disabled'}>取消选择</button></div></div><div class="client-model-choices" data-client-model-list="${client}:${active ? esc(active.provider.id) : ''}" data-client-routing-scroll="${client}:models:${active ? esc(active.provider.id) : ''}:${esc(scrollContext)}">${models || `<p class="client-model-empty">${active?.why ? esc(active.why) : active ? '当前筛选范围暂无模型，可更换关键词或关闭“只看已选”' : '选择供应商后，可在这里查看和勾选模型'}</p>`}</div></section>
    </div>
    <div class="client-selection-summary"><div class="client-selection-heading"><h4>已选模型<span class="client-selection-count">${rows.length}</span></h4>${pending ? '<span class="client-unsaved-label">尚未保存</span>' : ''}</div>
-    <div class="route-preview">${rows.map(row => `<span class="model-chip" title="${esc(row.label)}"><span>${esc(row.model.displayName || row.model.id)}</span><small>${esc(row.provider.name)}</small></span>`).join('') || '<span class="client-selection-empty">尚未选择供应商与模型</span>'}</div>
+    <div class="route-preview">${rows.map(row => `<span class="model-chip" title="${esc(row.label)}"><span>${esc(row.model.displayName || row.model.id)}</span><small>${esc(keyLabel(row.provider,row.model))}</small></span>`).join('') || '<span class="client-selection-empty">尚未选择供应商与模型</span>'}</div>
     ${rows.length ? `<label class="default-model-label" for="client-default-${client}">默认模型</label><select id="client-default-${client}" data-history-select aria-label="默认模型" data-default="${client}" data-client="${client}">${rows.map(row => `<option value="${esc(row.id)}" ${draft.defaultModel === row.id ? 'selected' : ''}>${esc(row.label)}</option>`).join('')}</select>` : ''}
    </div>
    <div class="config-bottom"><small class="client-save-status ${pending ? 'is-pending' : ''}">${status}</small><div class="client-config-actions"><button type="button" class="button secondary small" data-action="discard-routing" data-client="${client}" ${pending ? '' : 'disabled'}>取消更改</button><button type="button" class="button secondary small" data-action="restore" data-client="${client}" ${state.backups.some(item => item.client === client) ? '' : 'disabled'}>恢复原配置</button><button type="button" class="button primary small" data-action="save-routing" data-client="${client}">${icon('check')}保存并同步</button></div></div>

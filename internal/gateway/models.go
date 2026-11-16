@@ -181,6 +181,9 @@ func validModelText(text string) bool {
 	return true
 }
 func NormalizeModel(m Model) (Model, error) {
+	if strings.Contains(m.ID, "?effort=") {
+		return m, errors.New("模型 ID 不能包含网关保留的 ?effort= 标记")
+	}
 	m.ID = strings.TrimSpace(m.ID)
 	if !validModelText(m.ID) {
 		return m, errors.New("模型 ID 不能为空或含控制字符")

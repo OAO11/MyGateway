@@ -350,7 +350,7 @@ func TestPartialDiscoveryFailureKeepsLocalModels(t *testing.T) {
 	if strings.Join(ids, ",") != "from-live,only-on-dead" {
 		t.Fatalf("models = %v, want the local model kept after a partial failure", ids)
 	}
-	if warning := str(object(result)["warning"]); !strings.Contains(warning, "第1个 API Key") || !strings.Contains(warning, "401") {
+	if warning := str(object(result)["warning"]); !strings.Contains(warning, "key-1") || !strings.Contains(warning, "401") {
 		t.Fatalf("warning = %q", warning)
 	}
 	input["keys"] = []string{"dead"}
@@ -371,7 +371,7 @@ func TestEmptyCatalogIsNotReportedAsFailure(t *testing.T) {
 	}
 }
 
-func TestGatewayFallsBackToNextProviderKey(t *testing.T) {
+func TestGatewayUsesSelectedKeyWithoutFallback(t *testing.T) {
 	b := syncStatusBackend(t)
 	var mu sync.Mutex
 	seen := []string{}
@@ -407,15 +407,25 @@ func TestGatewayFallsBackToNextProviderKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := http.Header{"Authorization": []string{"Bearer " + b.Store.Snapshot().GatewayToken}}
-	for i := 0; i < 2; i++ {
-		if w := gatewayRequest(t, b, "p_123456789abc/fixture-model", h.Clone()); w.Code != 200 || w.Body.String() != `{"id":"ok"}` {
-			t.Fatalf("request %d = %d %q, want the response obtained with the second key", i, w.Code, w.Body.String())
-		}
+	if w := gatewayRequest(t, b, "p_123456789abc/fixture-model", h.Clone()); w.Code != 401 {
+		t.Fatalf("first key: %d", w.Code)
 	}
-	// The first request tries both keys; the second starts with the key that worked.
-	if strings.Join(seen, ",") != "dead-key,good-key,good-key" {
+	payload := syncStatusPayload("codex")
+	second := "p_123456789abc/k_legacy_2/fixture-model"
+	payload["modelIds"] = []string{"p_123456789abc/fixture-model", second}
+	if err := b.setClient(payload); err != nil {
+		t.Fatal(err)
+	}
+	if w := gatewayRequest(t, b, second, h.Clone()); w.Code != 200 {
+		t.Fatalf("second key: %d", w.Code)
+	}
+	if w := gatewayRequest(t, b, "p_123456789abc/fixture-model", h.Clone()); w.Code != 401 {
+		t.Fatalf("first key changed after second succeeded: %d", w.Code)
+	}
+	if strings.Join(seen, ",") != "dead-key,good-key,dead-key" {
 		t.Fatalf("upstream keys used = %v", seen)
 	}
+
 }
 
 func TestUnreadableExtraKeyDoesNotBlockStartupOrRequests(t *testing.T) {
@@ -453,7 +463,7 @@ func TestUnreadableExtraKeyDoesNotBlockStartupOrRequests(t *testing.T) {
 	}
 }
 
-func TestSchemaVersionOnlyRisesWhileExtraKeysAreStored(t *testing.T) {
+func TestSchemaVersionProtectsKeyIdentitiesAfterRemovingExtraKeys(t *testing.T) {
 	b := syncStatusBackend(t)
 	version := func() (v int) {
 		t.Helper()
@@ -468,21 +478,21 @@ func TestSchemaVersionOnlyRisesWhileExtraKeysAreStored(t *testing.T) {
 		return v
 	}
 	provider := multiKeyProvider(t, b, "https://shared.example/v1", "only-key")
-	if got := version(); got != 1 {
-		t.Fatalf("single-key schema version = %d, want 1 so older builds can still open it", got)
+	if got := version(); got != 3 {
+		t.Fatalf("labeled single-key schema version = %d, want 3 to protect identity", got)
 	}
 	edit := M{"id": provider.ID, "name": provider.Name, "baseUrl": provider.BaseURL, "protocols": []string{"responses"}, "keys": []string{"second-key"}}
 	if _, err := b.Invoke(t.Context(), "saveProvider", edit); err != nil {
 		t.Fatal(err)
 	}
-	if got := version(); got != 2 {
-		t.Fatalf("multi-key schema version = %d, want 2", got)
+	if got := version(); got != 3 {
+		t.Fatalf("multi-key schema version = %d, want 3", got)
 	}
 	edit["keepKeys"], edit["keys"] = []any{float64(0)}, []any{}
 	if _, err := b.Invoke(t.Context(), "saveProvider", edit); err != nil {
 		t.Fatal(err)
 	}
-	if got := version(); got != 1 {
-		t.Fatalf("schema version after removing extra keys = %d, want 1", got)
+	if got := version(); got != 3 {
+		t.Fatalf("schema version after removing extra keys = %d, want 3", got)
 	}
 }

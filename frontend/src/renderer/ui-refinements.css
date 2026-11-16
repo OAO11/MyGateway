@@ -343,3 +343,5 @@ body[data-page] .pagination-controls .pagination-gap { width:15px; color:#94a0b1
 /* Bitmap illustrations are drawn in the default blue; other themes recolour them with a filter (none for the default, so it stays pixel-identical). SVG artwork is recoloured in core/theme.ts. */
 :root:not([data-theme='blue']) .empty-art img,:root:not([data-theme='blue']) .usage-heading::before,:root:not([data-theme='blue']) body[data-page='settings'] .page-heading::after,:root:not([data-theme='blue']) .selected-empty::before,:root:not([data-theme='blue']) body[data-page='providers'] .sidebar::before,:root:not([data-theme='blue']) #action-dialog:is([data-kind='info'],[data-kind='trust'],[data-kind='config'],[data-kind='install'],[data-kind='update']) .action-symbol { filter:hue-rotate(var(--theme-image-hue,0deg)) saturate(var(--theme-sat,1)); }
 :root:not([data-theme='blue']) .overview-art svg { filter:hue-rotate(var(--theme-image-hue,0deg)) saturate(var(--theme-sat,1)) drop-shadow(0 2px 2px #3765e948); }
+
+.provider-key-row .provider-key-label { flex:0 1 150px; width:150px; min-width:90px; }

@@ -17,7 +17,11 @@ import (
 	"time"
 )
 
+// Each grant carries the selected key without changing the shared script instance.
+type selectedKeyCipherContext struct{}
+
 type scriptGrant struct {
+	cipher                string
 	endpoint, query       string
 	clientHeaders         http.Header
 	attempts, maxAttempts int
@@ -93,12 +97,17 @@ func (r *ScriptRuntime) selected() map[string]bool {
 	return selected
 }
 func scriptSignature(s Script, p Provider) string {
-	return digest([]byte(scriptFingerprint(s) + "|" + p.ID + "|" + p.BaseURL + "|" + p.AuthMode + "|" + p.Secret))
+	return digest([]byte(scriptFingerprint(s) + "|" + p.ID + "|" + p.BaseURL + "|" + p.AuthMode + "|" + strings.Join(providerCiphers(p), "|")))
 }
 func (r *ScriptRuntime) log(i *scriptInstance, level, text string) {
-	key, _ := r.store.Secret(i.provider)
+	secrets := []string{i.ingress, r.store.Snapshot().GatewayToken}
+	for _, cipher := range providerCiphers(i.provider) {
+		if key, err := r.store.Decrypt(cipher); err == nil {
+			secrets = append(secrets, key)
+		}
+	}
 	i.grantMu.Lock()
-	secrets := append([]string{key, i.ingress, r.store.Snapshot().GatewayToken}, i.tickets...)
+	secrets = append(secrets, i.tickets...)
 	i.grantMu.Unlock()
 	r.logs.Record(i.script, i.provider, i.runID, level, text, secrets...)
 }
@@ -488,7 +497,11 @@ func (r *ScriptRuntime) Target(ctx context.Context, p Provider, endpoint, query 
 	}
 	clientHeaders := http.Header{}
 	forwardClientHeaders(clientHeaders, incoming)
-	grant := &scriptGrant{clientHeaders: clientHeaders, endpoint: endpoint, query: query, maxAttempts: attempts, ctx: grantCtx, cancel: cancel}
+	cipher, _ := ctx.Value(selectedKeyCipherContext{}).(string)
+	if cipher == "" {
+		cipher = p.Secret
+	}
+	grant := &scriptGrant{cipher: cipher, clientHeaders: clientHeaders, endpoint: endpoint, query: query, maxAttempts: attempts, ctx: grantCtx, cancel: cancel}
 	var once sync.Once
 	release := func() {
 		once.Do(func() {
@@ -539,7 +552,11 @@ func (r *ScriptRuntime) bridge(i *scriptInstance, w http.ResponseWriter, req *ht
 	if query != "" {
 		target += "?" + query
 	}
-	key, e := r.store.Secret(i.provider)
+	cipher := grant.cipher
+	if cipher == "" {
+		cipher = i.provider.Secret
+	}
+	key, e := r.store.Decrypt(cipher)
 	if e != nil {
 		failHTTP(w, 502, "上游凭据不可用")
 		return

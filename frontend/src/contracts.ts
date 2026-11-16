@@ -9,7 +9,7 @@ export interface Model {
  limitSources?:Record<string,string>; upstreamLimitFields?:Record<string,string>;
  capabilitySource?:string; missing?:boolean; officialModelId?:string;
 }
-export interface Provider {id:string;name:string;baseUrl:string;kind:string;protocols:Protocol[];authMode:string;enabled:boolean;models:Model[];hasKey:boolean;keyCount:number;lastDiscovery?:string;createdAt:string}
+export interface Provider {id:string;name:string;baseUrl:string;kind:string;protocols:Protocol[];authMode:string;enabled:boolean;models:Model[];hasKey:boolean;keyCount:number;keyRefs?:{id:string;label:string;legacy?:boolean}[];lastDiscovery?:string;createdAt:string}
 export interface NetworkSettings {mode:'system'|'manual'|'direct';proxyUrl:string}
 export interface AppUpdateStatus {packageKind?:"program"|"setup";currentVersion:string;latestVersion:string;status:string;available:boolean;showNotice:boolean;supported:boolean;checkedAt:string;publishedAt:string;error:string;downloaded:number;total:number;progress:number;retrying?:boolean;attempt?:number;maxAttempts?:number;hasToken?:boolean}
 export interface ClientRouting {mode:'direct'|'aggregate'|'providers';activeProviderId:string;providerIds:string[];modelIds:string[];defaultModel:string}

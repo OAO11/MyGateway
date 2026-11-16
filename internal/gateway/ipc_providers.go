@@ -58,7 +58,12 @@ func (b *Backend) invokeProviders(ctx context.Context, method string, payload an
 		}
 		return M{"saved": e == nil}, e
 	case "saveProvider":
-		return b.saveProvider(input)
+		before := b.Store.Snapshot()
+		result, e := b.saveProvider(input)
+		if e == nil {
+			result["autoSync"] = b.autoSync(ctx, clientsChangedByProvider(before, b.Store.Snapshot(), str(input["id"])))
+		}
+		return result, e
 	case "deleteProvider":
 		return b.deleteProviders(ctx, []string{str(payload)})
 	case "deleteProviders":
@@ -164,6 +169,7 @@ func (b *Backend) invokeProviders(ctx context.Context, method string, payload an
 			delete(p, "id")
 			delete(p, "hasKey")
 			delete(p, "keyCount")
+			delete(p, "keyRefs")
 			p["key"] = ""
 		}
 		data, _ := json.MarshalIndent(M{"providers": items}, "", "  ")
@@ -174,7 +180,10 @@ func (b *Backend) invokeProviders(ctx context.Context, method string, payload an
 	}
 }
 
-type providerKey struct{ cipher, plain, label string }
+type providerKey struct {
+	cipher, plain, label, id string
+	legacy                   bool
+}
 
 // providerKeySet resolves the keys a save or discovery request refers to: the saved keys
 // the editor kept (all of them unless keepKeys is sent), then newly typed keys, without
@@ -194,6 +203,7 @@ func (b *Backend) providerKeySet(input M, prior *Provider) ([]providerKey, error
 	seen := map[string]bool{}
 	if prior != nil && !replace {
 		ciphers := providerCiphers(*prior)
+		refs := providerKeyRefs(*prior)
 		keep := make([]int, len(ciphers))
 		for i := range keep {
 			keep[i] = i
@@ -218,22 +228,37 @@ func (b *Backend) providerKeySet(input M, prior *Provider) ([]providerKey, error
 			}
 			if !seen[plain] {
 				seen[plain] = true
-				keys = append(keys, providerKey{cipher: ciphers[i], plain: plain, label: fmt.Sprintf("已保存的第%d个 API Key", i+1)})
+				label := refs[i].Label
+				if raw, ok := object(input["savedKeyLabels"])[fmt.Sprint(i)]; ok {
+					label = strings.TrimSpace(str(raw))
+				}
+				if expected, ok := object(input["savedKeyIds"])[fmt.Sprint(i)]; ok && str(expected) != refs[i].ID {
+					return nil, errors.New("API Key 列表已变化，请重新打开供应商")
+				}
+				keys = append(keys, providerKey{cipher: ciphers[i], plain: plain, label: label, id: refs[i].ID, legacy: refs[i].Legacy})
 			}
 		}
 	}
 	for i, plain := range fresh {
 		if !seen[plain] {
 			seen[plain] = true
-			label := fmt.Sprintf("第%d个 API Key", i+1)
-			if prior != nil && !replace {
-				label = "新输入的" + label
+			label := fmt.Sprintf("key-%d", len(keys)+1)
+			labels := stringsOf(input["newKeyLabels"])
+			if i < len(labels) && strings.TrimSpace(labels[i]) != "" {
+				label = strings.TrimSpace(labels[i])
 			}
-			keys = append(keys, providerKey{plain: plain, label: label})
+			key := providerKey{plain: plain, label: label, id: ID("k_"), legacy: prior == nil && len(keys) == 0}
+			if replace && prior != nil && len(keys) == 0 {
+				refs := providerKeyRefs(*prior)
+				if len(refs) > 0 {
+					key.id, key.legacy, key.label = refs[0].ID, refs[0].Legacy, refs[0].Label
+				}
+			}
+			keys = append(keys, key)
 		}
 	}
 	if len(keys) > MaxProviderKeys {
 		return nil, fmt.Errorf("同一供应商最多添加%d个 API Key", MaxProviderKeys)
 	}
-	return keys, nil
+	return keys, validateKeyLabels(keys)
 }
