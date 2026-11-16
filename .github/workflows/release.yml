@@ -210,13 +210,14 @@ jobs:
           $notes = @(
             '## Changes',
             '',
-            '- Label each provider key and show models as model [provider-key]. Routes keep stable identities and never silently switch credentials.',
-            '- Automatically encrypt backups and synchronize client configuration after Save and Sync or relevant provider changes. Preserve unrelated clients, MCP and hooks.',
-            '- Preserve actual reasoning effort: Codex exposes ULTRA as a custom effort, OpenCode supplies variants, and Claude/Pi expose fixed effort entries where native menus cannot represent them. Logs reflect the outgoing request.',
-            '- Keep key identities aligned when removing keys or dropping unreadable encrypted keys. Database version 3 prevents older builds from discarding key identities.',
+            '- Continue the same Responses conversation after switching providers or fixed keys: recover rejected encrypted reasoning/history and retry only the selected route once.',
+            '- Recover early SSE encrypted-state failures before output without duplicating successful output or tool execution. Inspect compressed error responses with bounded buffers.',
+            '- Persist application-encrypted, session-scoped compaction replay snapshots so captured conversation checkpoints remain portable across provider switches and app restarts.',
+            '- Preserve visible messages, tool call/result pairing and actual reasoning effort. Keep normal ciphertext intact and never retry authentication, rate-limit or unrelated errors.',
+            '- Fail clearly instead of erasing unrecoverable opaque checkpoints or current encrypted sub-agent tasks. No silent provider/key failover or fabricated context.',
             '',
             "Use Settings > Application updates to install v$version, or install the full Setup. Providers, scripts, usage statistics and logs are preserved.",
-            'After saving key identities, older binaries cannot open the upgraded database; use a pre-upgrade data backup when downgrading.',
+            'Previously uncaptured opaque checkpoints, encrypted-only sub-agent tasks and upstream context/protocol limits cannot be recovered without readable context. The client conversation is never modified.',
             'Assets: Windows x64 Setup, program update ZIP, latest.json and SHA256SUMS.txt.'
           )
           $notes | Set-Content -LiteralPath build/release-notes.md -Encoding utf8

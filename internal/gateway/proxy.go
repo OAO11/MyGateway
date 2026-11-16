@@ -225,6 +225,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	row := M{"id": ID("r_"), "startedAt": started.UnixMilli(), "client": client, "endpoint": endpoint, "providerId": "", "provider": "未路由", "model": "未知模型", "status": 400, "outcome": "rejected", "streaming": 0, "usageState": "missing"}
 	secrets := []string{state.GatewayToken}
 	parser := NewParser(protocol, "")
+	continuationRecovered := false
 	defer func() {
 		ms := float64(time.Since(started).Microseconds()) / 1000
 		for k, v := range parser.Finish(ms) {
@@ -257,6 +258,13 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 				}
 			}
 			row["errorMessage"] = nilIfEmpty(SanitizeError(msg, secrets...))
+		}
+		if continuationRecovered {
+			note := str(row["usageNote"])
+			if note != "" {
+				note += ";"
+			}
+			row["usageNote"] = note + "responses_history_recovered"
 		}
 		if endpoint != "messages/count_tokens" {
 			_ = g.usage.Record(row)
@@ -345,36 +353,68 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	headers := AuthHeaders(p, key)
 	ctx, cancel := context.WithCancel(req.Context())
 	defer cancel()
-	if scripted {
-		var release func()
-		target, headers, release, e = g.Scripts.Target(context.WithValue(ctx, selectedKeyCipherContext{}, cipher), p, endpoint, req.URL.RawQuery, req.Header)
-		if e != nil {
-			reject(503, e.Error())
+	timer := time.AfterFunc(5*time.Minute, cancel)
+	defer timer.Stop()
+	scope := responseReplayScope(client, req.Header)
+	var res *http.Response
+	for attempt := 0; ; attempt++ {
+		requestTarget, requestHeaders := target, headers.Clone()
+		release := func() {}
+		if scripted {
+			requestTarget, requestHeaders, release, e = g.Scripts.Target(context.WithValue(ctx, selectedKeyCipherContext{}, cipher), p, endpoint, req.URL.RawQuery, req.Header)
+			if e != nil {
+				reject(503, e.Error())
+				return
+			}
+		}
+		out, err := http.NewRequestWithContext(ctx, "POST", requestTarget, bytes.NewReader(payload))
+		if err != nil {
+			release()
+			reject(400, "上游请求地址无效")
 			return
 		}
-		defer release()
-	}
-	out, e := http.NewRequestWithContext(ctx, "POST", target, bytes.NewReader(payload))
-	if e != nil {
-		reject(400, "上游请求地址无效")
-		return
-	}
-	out.Header = headers
-	out.Header.Set("Content-Type", "application/json")
-	forwardClientHeaders(out.Header, req.Header)
-	if protocol == "messages" && out.Header.Get("anthropic-version") == "" {
-		out.Header.Set("anthropic-version", "2023-06-01")
-	}
-	res, e := g.client.Do(out)
-	if e != nil {
-		row["outcome"] = "network_error"
-		if req.Context().Err() != nil {
-			row["outcome"] = "cancelled"
+		out.Header = requestHeaders
+		out.Header.Set("Content-Type", "application/json")
+		forwardClientHeaders(out.Header, req.Header)
+		if protocol == "messages" && out.Header.Get("anthropic-version") == "" {
+			out.Header.Set("anthropic-version", "2023-06-01")
 		}
-		reject(502, "上游连接失败："+SanitizeError(e.Error(), secrets...))
-		return
+		res, e = g.client.Do(out)
+		if e != nil {
+			release()
+			row["outcome"] = "network_error"
+			if req.Context().Err() != nil {
+				row["outcome"] = "cancelled"
+			}
+			reject(502, "上游连接失败："+SanitizeError(e.Error(), secrets...))
+			return
+		}
+		if protocol == "responses" && attempt == 0 && responsesState(body["input"]) {
+			if rejection := inspectResponses(res); rejection != nil {
+				input, changed, err := g.recoverResponseInput(scope, body["input"], *rejection)
+				if err != nil {
+					_ = res.Body.Close()
+					release()
+					row["upstreamStatus"] = res.StatusCode
+					row["status"] = 400
+					row["errorMessage"] = errUnrecoverableResponseContext.Error()
+					writeJSON(w, 400, M{"error": M{"type": "gateway_error", "code": "unrecoverable_session_context", "message": errUnrecoverableResponseContext.Error()}})
+					return
+				}
+				if changed {
+					_ = res.Body.Close()
+					release()
+					body["input"] = input
+					payload, _ = json.Marshal(body)
+					continuationRecovered = true
+					continue
+				}
+			}
+		}
+		defer res.Body.Close()
+		defer release()
+		break
 	}
-	defer res.Body.Close()
 	row["upstreamStatus"] = res.StatusCode
 	for _, header := range []string{"x-request-id", "request-id", "anthropic-request-id"} {
 		if value := res.Header.Get(header); value != "" {
@@ -397,6 +437,9 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		row["outcome"] = "http_error"
 	}
 	parser = NewParser(protocol, res.Header.Get("Content-Type"), secrets...)
+	if protocol == "responses" && res.StatusCode >= 200 && res.StatusCode < 300 {
+		g.captureResponseReplay(parser, body, scope)
+	}
 	streaming := parser.SSE || body["stream"] == true
 	observer := observeResponse(parser, res.Header.Get("Content-Encoding"), started)
 	defer observer.Close()
@@ -408,11 +451,12 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			w.Header().Set(k, v)
 		}
 	}
+	if continuationRecovered {
+		w.Header().Set("X-Mygateway-Continuation-Recovered", "true")
+	}
 	w.WriteHeader(clientStatus)
 	rc := http.NewResponseController(w)
 	_ = rc.Flush()
-	timer := time.AfterFunc(5*time.Minute, cancel)
-	defer timer.Stop()
 	buf := make([]byte, 32*1024)
 	for {
 		n, readErr := res.Body.Read(buf)

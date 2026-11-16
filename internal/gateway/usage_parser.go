@@ -24,6 +24,7 @@ type UsageParser struct {
 	detected                   bool
 	Note, ErrorMessage         string
 	secrets                    []string
+	onPayload                  func(M)
 }
 
 func NewParser(protocol, contentType string, secrets ...string) *UsageParser {
@@ -95,6 +96,9 @@ func (p *UsageParser) content(ms float64) {
 	}
 }
 func (p *UsageParser) payload(m M, ms float64) {
+	if p.onPayload != nil {
+		p.onPayload(m)
+	}
 	kind := str(m["type"])
 	if kind == "" {
 		kind = p.event

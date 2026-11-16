@@ -30,6 +30,7 @@ func openSettingsDB(dir string) (*sql.DB, error) {
 	}
 	_, e = db.Exec(`PRAGMA busy_timeout=5000;PRAGMA journal_mode=WAL;PRAGMA synchronous=FULL;PRAGMA foreign_keys=ON;
  CREATE TABLE IF NOT EXISTS app_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS response_replay(scope TEXT NOT NULL,digest TEXT NOT NULL,created_at INTEGER NOT NULL,cipher TEXT NOT NULL,size INTEGER NOT NULL,PRIMARY KEY(scope,digest));
  CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS providers(id TEXT PRIMARY KEY,position INTEGER NOT NULL,name TEXT NOT NULL,secret_cipher TEXT NOT NULL,config TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS provider_keys(provider_id TEXT NOT NULL REFERENCES providers(id) ON DELETE CASCADE,position INTEGER NOT NULL,secret_cipher TEXT NOT NULL,PRIMARY KEY(provider_id,position));
