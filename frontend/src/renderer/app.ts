@@ -4,6 +4,7 @@ import {clientSyncBadge} from '../features/clients/client-sync-badge.ts';
 import {createRefreshController,backgroundViewKey} from './refresh-controller.ts';
 import {createPointerRenderGate} from './pointer-render-gate.ts';
 import {applyPageContext} from './page-context.ts';
+import {THEME_PRESETS,applyTheme,currentTheme,normalizeTheme,sameTheme,themeSwatch} from '../core/theme.ts';
 import './session-transcript.css';
 import {appUpdateBusy,renderAppUpdateNotice} from '../features/settings/app-update-view.ts';
 import type {GatewayMethod, MethodResult, AppSnapshot} from "../contracts.ts";
@@ -69,7 +70,8 @@ const icons={
  upload:'<path d="M12 16V3m-5 5 5-5 5 5M4 16v5h16v-5"/>',
  download:'<path d="M12 3v13m-5-5 5 5 5-5M4 16v5h16v-5"/>',
  layers:'<path d="m12 3 10 6-10 6L2 9Zm-10 12 10 6 10-6M2 15l10 6 10-6"/>',
- check:'<path d="m5 12 4 4L19 6"/>'
+ check:'<path d="m5 12 4 4L19 6"/>',
+ palette:'<path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2 0-1.5-1-1.7-1-3 0-1.1.9-2 2-2h2.5A3.5 3.5 0 0 0 21 10.5C21 6.4 17 3 12 3Z"/><circle cx="7.5" cy="11.5" r="1"/><circle cx="10" cy="7.5" r="1"/><circle cx="15" cy="7.5" r="1"/>'
 };
 const icon=name=>`<i>${svg(name)}</i>`;const svg=name=>`<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]||icons.grid}</svg>`;
 function hydrateIcons(){queryAll('[data-icon]').forEach(e=>e.innerHTML=svg(e.dataset.icon));}
@@ -151,6 +153,8 @@ async function refreshCurrent({live=false}={}){
  // Page data does not depend on the snapshot, so an explicit refresh loads both at once.
  const target=page,early=live?null:target==='usage'?usageView.refresh({live:true}):target==='global-logs'?globalLogsView.refresh({live}):null;
  const next=await api('snapshot');state=next;renderUpdateNotice();
+ // The saved theme wins unless a change made here is still being saved.
+ if(!themeSaving&&next.theme?.preset){const saved=normalizeTheme(next.theme);if(!sameTheme(saved,currentTheme()))applyTheme(saved);}
  if(target!==page)return;
  if(live&&document.hidden){refreshController.notify();return;}
  const key=backgroundViewKey(state,target);
@@ -164,8 +168,11 @@ async function refreshCurrent({live=false}={}){
  if(target==='global-logs')await (early||globalLogsView.refresh({live}));
  if(target==='scripts')await scriptsView.refresh(state.providers,{live:true});
  if(target!==page)return;
- if(!$('#provider-dialog').open&&!(page==='settings'&&['gateway-port','network-mode','network-mode-trigger','network-proxy','github-update-token'].includes((document.activeElement as HTMLElement)?.id)))render();
+ if(!$('#provider-dialog').open&&!(page==='settings'&&['gateway-port','network-mode','network-mode-trigger','network-proxy','github-update-token','theme-hue','theme-sat'].includes((document.activeElement as HTMLElement)?.id)))render();
 }
+let themeSaving=0;
+async function saveTheme(value){const theme=applyTheme(value);themeSaving++;try{await api('saveTheme',theme);}finally{themeSaving--;}return theme;}
+function customTheme(){return {preset:'custom',hue:Number((document.getElementById('theme-hue') as HTMLInputElement).value),saturation:Number((document.getElementById('theme-sat') as HTMLInputElement).value)};}
 function openProvider(id: string = undefined,client='codex',chooseModels=false){clientSetupTarget=chooseModels?client:null;draft=id?structuredClone(state.providers.find(p=>p.id===id)):{name:'',kind:'custom',baseUrl:'',authMode:'bearer',protocols:['responses','messages','chat'],models:[],enabled:true,keyCount:0};draft.models=draft.models.map(prepareModelLimits);const f=$('#provider-form');providerSelects.reset();f.reset();formField(f,"name").value=draft.name;formField(f,"baseUrl").value=draft.baseUrl;formField(f,"authMode").value=draft.authMode;for(const p of ['responses','messages','chat'])formField(f,p).checked=draft.protocols.includes(p);resetProviderKey();renderSavedProviderKeys();query('#provider-api-key').placeholder=draft.keyCount?'输入要追加的新 API Key（可留空）':'sk-…（仅在本机加密保存）';updateProviderKeyCount();$('#provider-title').textContent=id?'编辑供应商':'添加供应商';$('#form-error').textContent='';modelEditor.load();$('#provider-dialog').showModal();providerSelects.restore(f,'provider');hydrateIcons();formField(f,'name').focus({preventScroll:true});f.querySelector<HTMLElement>('.dialog-scroll').scrollTo({top:0,left:0,behavior:'instant'});$('#provider-dialog').scrollTop=0;if(chooseModels&&id)action(()=>modelEditor.openPicker());}
 const MAX_PROVIDER_KEYS=20;
 const keyToggle=(label='显示 API Key')=>`<button type="button" class="provider-key-toggle" data-provider-key-toggle aria-label="${label}" aria-pressed="false" title="${label}">${icon('eye')}</button>`;
@@ -214,6 +221,7 @@ document.addEventListener('click',e=>{const b=eventElement(e)?.closest<HTMLButto
  case 'check-app-update':{const result=await api('checkAppUpdate');await refresh();toast(result.started?'正在检查 GitHub 新版本':'更新检查或安装正在进行，请稍候');break;}
  case 'dismiss-app-update':await api('dismissAppUpdate');await refresh();break;
  case 'install-app-update':{if(appUpdateBusy(state.appUpdate))break;state.appUpdate={...state.appUpdate,status:'downloading',downloaded:0,progress:0,total:0,retrying:false,attempt:1,error:''};render();try{await api('installAppUpdate');}finally{await refresh();}break;}
+ case 'theme-preset':{const preset=THEME_PRESETS.find(item=>item.id===b.dataset.themeId);if(!preset)break;const pending=saveTheme({preset:preset.id});render();await pending;toast('主题已切换为「'+preset.label+'」');break;}
  case 'add':openProvider();break;
  case 'edit':openProvider(b.dataset.id);break;
  case 'client-models':await navigate('clients');break;
@@ -246,8 +254,8 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&((page==='usage'&&u
 $('#content').addEventListener('click',e=>{if(page==='usage'&&eventElement(e)?.closest<HTMLElement>('[data-usage-action]'))action(async()=>{const pending=usageView.handle(e.target);render();if(await pending)render();});});
 $('#content').addEventListener('click',e=>{if(page==='scripts'&&eventElement(e)?.closest<HTMLElement>('[data-script-action]'))action(async()=>{if(await scriptsView.handle(e.target))render();});});
 $('#gateway-toggle').onclick=()=>action(async()=>{const result=await api('toggleGateway');await refresh();if((result.autoSync||[]).some(x=>['error','cancelled'].includes(x.status)))showAutoSync(result);else toast(result.message);});
-$('#content').addEventListener('change',e=>action(async()=>{const t=eventElement(e) as HTMLInputElement;if(page==='models'&&modelPlazaView.change(t)){render();return;}if(page==='global-logs'){if(t.id==='global-log-search')return;const pending=globalLogsView.change(t);render();if(await pending)render();return;}if(page==='scripts'){if(await scriptsView.change(t))render();return;}if(page==='usage'){const pending=usageView.change(t);render();if(await pending)render();return;}if(page==='sessions'&&sessionsView.filter(t)){render();return;}if(page==='clients'&&clientRouting.change(t)){render();return;}if(page==='providers'&&providersView.change(t)){render();return;}if(page==='settings'&&t.id==='network-mode'){settingsView.setNetworkMode(t.value);render();return;}if(page==='settings'&&t.id==='network-proxy'){settingsView.setProxy(t.value);return;}if(page==='settings'&&t.id==='github-update-token'){settingsView.setGithubToken(t.value);return;}if(t.id==='autostart'){try{await api('setAutostart',t.checked);}finally{await refresh();}}}));
-$('#content').addEventListener('input',e=>{if(page==='clients'&&clientRouting.input(eventElement(e))){render();return;}if(page==='sessions'&&['session-search','transcript-search'].includes(eventElement(e)?.id)){const id=eventElement(e).id,pos=(eventElement(e) as HTMLInputElement)?.selectionStart;sessionsView.filter(e.target);render();const input=(query('#'+id) as HTMLInputElement);input.focus();input.setSelectionRange(pos,pos);return;}if(eventElement(e)?.id==='gateway-port'){settingsView.setPort((eventElement(e) as HTMLInputElement)?.value);return;}if(eventElement(e)?.id==='network-proxy'){settingsView.setProxy((eventElement(e) as HTMLInputElement)?.value);return;}if(eventElement(e)?.id==='github-update-token'){settingsView.setGithubToken((eventElement(e) as HTMLInputElement)?.value);return;}if(eventElement(e)?.id==='provider-search'){providersView.search((eventElement(e) as HTMLInputElement)?.value);const start=(eventElement(e) as HTMLInputElement)?.selectionStart;render();$('#provider-search').focus();$('#provider-search').setSelectionRange(start,start);}});
+$('#content').addEventListener('change',e=>action(async()=>{const t=eventElement(e) as HTMLInputElement;if(page==='models'&&modelPlazaView.change(t)){render();return;}if(page==='global-logs'){if(t.id==='global-log-search')return;const pending=globalLogsView.change(t);render();if(await pending)render();return;}if(page==='scripts'){if(await scriptsView.change(t))render();return;}if(page==='usage'){const pending=usageView.change(t);render();if(await pending)render();return;}if(page==='sessions'&&sessionsView.filter(t)){render();return;}if(page==='clients'&&clientRouting.change(t)){render();return;}if(page==='providers'&&providersView.change(t)){render();return;}if(page==='settings'&&['theme-hue','theme-sat'].includes(t.id)){await saveTheme(customTheme());render();return;}if(page==='settings'&&t.id==='network-mode'){settingsView.setNetworkMode(t.value);render();return;}if(page==='settings'&&t.id==='network-proxy'){settingsView.setProxy(t.value);return;}if(page==='settings'&&t.id==='github-update-token'){settingsView.setGithubToken(t.value);return;}if(t.id==='autostart'){try{await api('setAutostart',t.checked);}finally{await refresh();}}}));
+$('#content').addEventListener('input',e=>{if(['theme-hue','theme-sat'].includes(eventElement(e)?.id)){const theme=applyTheme(customTheme()),preview=document.querySelector<HTMLElement>('.theme-custom-preview');if(preview)preview.style.background=themeSwatch(theme);return;}if(page==='clients'&&clientRouting.input(eventElement(e))){render();return;}if(page==='sessions'&&['session-search','transcript-search'].includes(eventElement(e)?.id)){const id=eventElement(e).id,pos=(eventElement(e) as HTMLInputElement)?.selectionStart;sessionsView.filter(e.target);render();const input=(query('#'+id) as HTMLInputElement);input.focus();input.setSelectionRange(pos,pos);return;}if(eventElement(e)?.id==='gateway-port'){settingsView.setPort((eventElement(e) as HTMLInputElement)?.value);return;}if(eventElement(e)?.id==='network-proxy'){settingsView.setProxy((eventElement(e) as HTMLInputElement)?.value);return;}if(eventElement(e)?.id==='github-update-token'){settingsView.setGithubToken((eventElement(e) as HTMLInputElement)?.value);return;}if(eventElement(e)?.id==='provider-search'){providersView.search((eventElement(e) as HTMLInputElement)?.value);const start=(eventElement(e) as HTMLInputElement)?.selectionStart;render();$('#provider-search').focus();$('#provider-search').setSelectionRange(start,start);}});
 function closeProvider(){modelEditor.close();$('#provider-dialog').close();draft=null;clientSetupTarget=null;refresh().catch(e=>toast(e.message,true));}
 $('#close-dialog').onclick=closeProvider;$('#cancel-dialog').onclick=closeProvider;$('#provider-dialog').addEventListener('cancel',()=>{modelEditor.close();draft=null;setTimeout(()=>refresh(),0);});
 const modelEditor=createModelEditor({getDraft:()=>draft,getState:()=>state,readDraft,api,toast,confirmAction,esc,icon});

@@ -1,9 +1,11 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { themeColors } from './theme-colors';
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  css: { postcss: { plugins: [themeColors()] } },
   build: {
     rollupOptions: {
       output: {

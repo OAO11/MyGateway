@@ -3,11 +3,20 @@ package gateway
 import (
 	context "context"
 	errors "errors"
+	regexp "regexp"
 	slices "slices"
 )
 
 func (b *Backend) invokeSettings(ctx context.Context, method string, payload any, input M) (any, error) {
 	switch method {
+	case "saveTheme":
+		var theme Theme
+		if e := decode(payload, &theme); e != nil || !themePreset.MatchString(theme.Preset) || theme.Hue < 0 || theme.Hue > 359 || theme.Saturation < 0 || theme.Saturation > 140 {
+			return nil, errors.New("主题设置无效")
+		}
+		e := b.Store.Update(func(s *State) error { s.Theme = theme; return nil })
+		b.emit()
+		return M{"saved": e == nil}, e
 	case "saveMenuOrder":
 		order := stringsOf(payload)
 		if len(order) != len(DefaultMenu) {
@@ -77,3 +86,5 @@ func (b *Backend) invokeSettings(ctx context.Context, method string, payload any
 		return nil, errors.New("未知操作：" + method)
 	}
 }
+
+var themePreset = regexp.MustCompile(`^[a-z]{1,20}$`)

@@ -210,6 +210,7 @@ jobs:
           $notes = @(
             '## Changes',
             '',
+            '- Add colour themes in Settings: ten built-in palettes based on Tailwind CSS colours plus custom hue and vividness sliders. The choice applies instantly and is saved; status colours keep their meaning and the default blue is unchanged.',
             '- Install and update clients from the registry npm is configured to use instead of forcing the official one, which made updates spin until a 10-minute timeout on slow connections and left the client without its launcher.',
             '- Allow reinstalling over an interrupted client installation, and raise the npm time limit to 30 minutes.',
             '- Reset filters and search terms on Model Plaza, Global Logs, Usage Statistics and Sessions when returning to the page; page size and column choices are kept.',

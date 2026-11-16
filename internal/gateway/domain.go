@@ -74,7 +74,16 @@ type UpdateSettings struct {
 	TokenCipher      string `json:"tokenCipher,omitempty"`
 	DismissedVersion string `json:"dismissedVersion"`
 }
+
+// Theme is the interface colour theme: a preset id, or "custom" with a brand hue (0-359)
+// and a saturation percentage (0-140).
+type Theme struct {
+	Preset     string `json:"preset"`
+	Hue        int    `json:"hue"`
+	Saturation int    `json:"saturation"`
+}
 type State struct {
+	Theme         Theme             `json:"theme"`
 	Network       NetworkSettings   `json:"network"`
 	AppUpdates    UpdateSettings    `json:"appUpdates"`
 	Version       int               `json:"version"`

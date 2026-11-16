@@ -15,7 +15,7 @@ func (b *Backend) dispatchModule(ctx context.Context, method string, payload any
 		return b.invokeScripts(ctx, method, payload, input)
 	case "copySession", "deleteSessions", "refreshSessions", "sessionTranscript", "sessions":
 		return b.invokeSessions(ctx, method, payload, input)
-	case "checkAppUpdate", "dismissAppUpdate", "installAppUpdate", "saveAppUpdateSettings", "saveGatewayPort", "saveMenuOrder", "saveNetworkSettings", "setAutostart":
+	case "checkAppUpdate", "dismissAppUpdate", "installAppUpdate", "saveAppUpdateSettings", "saveGatewayPort", "saveMenuOrder", "saveTheme", "saveNetworkSettings", "setAutostart":
 		return b.invokeSettings(ctx, method, payload, input)
 	case "browseFiles", "chooseFile", "chooseFileDirectory", "confirmAction", "importLegacyData", "openData", "scriptOpenDirectory", "snapshot", "toggleGateway":
 		return b.invokeSystem(ctx, method, payload, input)
