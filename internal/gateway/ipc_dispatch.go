@@ -7,6 +7,8 @@ import (
 
 func (b *Backend) dispatchModule(ctx context.Context, method string, payload any, input M) (any, error) {
 	switch method {
+	case "getStatusline", "previewStatusline", "saveStatusline", "restoreStatusline":
+		return b.invokeStatusline(ctx, method, payload)
 	case "checkClientUpdates", "installClient", "refreshClients", "restore", "setClient", "showClientErrorDetails", "sync", "uninstallClient", "updateAllClients", "updateClient":
 		return b.invokeClients(ctx, method, payload, input)
 	case "checkProviders", "deleteProvider", "deleteProviders", "discover", "exportProviders", "getProviderKey", "importProviders", "saveProvider", "saveProviderOrder":

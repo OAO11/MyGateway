@@ -1,5 +1,14 @@
 # My Gateway
 
+设置页新增 **客户端状态栏**（v0.4.51）：
+
+- **Claude Code**：读取现有 ccstatusline / ccstatusline-zh 布局，搜索组件、多行拖动排序、组件配色与 Powerline 全局设置，并显示终端预览。
+- **Codex CLI**：读取原生 `tui.status_line` 与 `status_line_use_colors`，选择和排列原生组件，保留现有的未知组件标识。
+- 预览使用示例数据；Claude 预览不会执行自定义命令。保存后重新打开对应 CLI 即可生效，实际数据取决于当前会话与客户端版本。
+- 保存仅修改状态栏字段。首次保存会在应用数据目录中加密备份原字段，支持恢复；已有模型、MCP、代理配置保留。若检测到外部改动，需重新读取后保存。
+- Claude 渲染器随程序固定打包 `ccstatusline-zh 2.2.33`，运行时无需 npm 下载。原有 ccstatusline 配置文件保留，管理后的布局位于应用数据目录。没有导入、导出功能。
+- 状态栏面向终端里的 Claude Code / Codex CLI；配置只对设置页显示的用户配置路径生效。项目配置、不同的 `CODEX_HOME` / `CLAUDE_CONFIG_DIR` 或其他用户环境可能覆盖它。
+
 My Gateway 是 Windows 本地 AI 请求网关，用于集中管理多个 AI 供应商和模型，让不同客户端通过统一的本地入口使用模型服务。
 
 主要功能：

@@ -14,5 +14,6 @@ async function appendLicense(name,dir){
 for(const module of modules){if(module.Main)continue;if(!module.Dir)throw Error('Module source not downloaded: '+module.Path);await appendLicense(module.Path+' '+module.Version,module.Dir)}
 await appendLicense('@wailsio/runtime 3.1.0 (Wails MIT license)',modules.find(m=>m.Path==='github.com/wailsapp/wails/v3').Dir);
 output+='\n'+ '='.repeat(72)+'\nmodels.dev model metadata\n'+await fs.readFile('packaging/MODELS_DEV_LICENSE.txt','utf8')+'\n';
+await appendLicense('ccstatusline-zh 2.2.33 (bundled statusline renderer)', 'internal/statuslineassets');
 await fs.writeFile('build/bin/THIRD-PARTY-NOTICES.txt',output);
 console.log('Third-party license notices generated');

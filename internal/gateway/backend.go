@@ -294,7 +294,7 @@ func (b *Backend) Invoke(ctx context.Context, method string, payload any) (any, 
 	defer stop()
 	// Prompt answers and reads use a separate path so a confirmation cannot deadlock the UI.
 	// discover only reads the store and may wait on the network, so it must not hold the mutation lock.
-	read := slices.Contains([]string{"getProviderKey", "discover", "snapshot", "usageQuery", "sessions", "sessionTranscript", "scriptList", "scriptGet", "scriptLogs", "browseFiles", "chooseFileDirectory", "chooseFile", "copySession", "openData", "scriptOpenDirectory", "showClientErrorDetails"}, method)
+	read := slices.Contains([]string{"getStatusline", "previewStatusline", "getProviderKey", "discover", "snapshot", "usageQuery", "sessions", "sessionTranscript", "scriptList", "scriptGet", "scriptLogs", "browseFiles", "chooseFileDirectory", "chooseFile", "copySession", "openData", "scriptOpenDirectory", "showClientErrorDetails"}, method)
 	// npm and version checks must not hold the configuration mutation lock.
 	// Keep the entire batch (including gaps between clients) exclusive, and
 	// reject duplicate management calls instead of queueing stale operations.

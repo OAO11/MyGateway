@@ -1,0 +1,8 @@
+{
+  "name": "ccstatusline-zh",
+  "version": "2.2.33",
+  "source": "git+https://github.com/huangguang1999/ccstatusline-zh.git",
+  "tarball": "https://registry.npmjs.org/ccstatusline-zh/-/ccstatusline-zh-2.2.33.tgz",
+  "integrity": "sha512-dl52ocnQBI6whf8cbUYwBe6M5NIxCcxUQQ6wizdvXhhKMKeoLWPXnXyL3cAWA283He/7IfflL62mqPZMvlS+IQ==",
+  "sha256": "a4d8f2fe4b28dd138a2823009eac7704256d704807af10afb184d963fe9fb7f9"
+}

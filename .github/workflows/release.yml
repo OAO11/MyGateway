@@ -210,14 +210,13 @@ jobs:
           $notes = @(
             '## Changes',
             '',
-            '- Continue the same Responses conversation after switching providers or fixed keys: recover rejected encrypted reasoning/history and retry only the selected route once.',
-            '- Recover early SSE encrypted-state failures before output without duplicating successful output or tool execution. Inspect compressed error responses with bounded buffers.',
-            '- Persist application-encrypted, session-scoped compaction replay snapshots so captured conversation checkpoints remain portable across provider switches and app restarts.',
-            '- Preserve visible messages, tool call/result pairing and actual reasoning effort. Keep normal ciphertext intact and never retry authentication, rate-limit or unrelated errors.',
-            '- Fail clearly instead of erasing unrecoverable opaque checkpoints or current encrypted sub-agent tasks. No silent provider/key failover or fabricated context.',
+            '- Add Settings > Client statusline with separate Claude Code and Codex CLI editors, terminal previews, and save/apply controls.',
+            '- Claude: read existing ccstatusline layouts; search components, reorder multiple rows, edit colors and Powerline settings. Bundle verified ccstatusline-zh 2.2.33 for offline rendering.',
+            '- Codex: select and reorder native statusline items and configure native colors. Preserve existing and unknown component identifiers.',
+            '- Preserve unrelated model, MCP and proxy settings; encrypt the original statusline fields for restore and reject saves after external configuration changes.',
+            '- Preview uses sample data without executing custom commands. No import/export controls. Reopen the CLI after saving to load the new statusline.',
             '',
             "Use Settings > Application updates to install v$version, or install the full Setup. Providers, scripts, usage statistics and logs are preserved.",
-            'Previously uncaptured opaque checkpoints, encrypted-only sub-agent tasks and upstream context/protocol limits cannot be recovered without readable context. The client conversation is never modified.',
             'Assets: Windows x64 Setup, program update ZIP, latest.json and SHA256SUMS.txt.'
           )
           $notes | Set-Content -LiteralPath build/release-notes.md -Encoding utf8
