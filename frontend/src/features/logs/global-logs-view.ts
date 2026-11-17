@@ -44,6 +44,7 @@ export function createGlobalLogsView({api,esc,icon,toast,getState=()=>({})}){
  function renderRows(){return(data?.rows||[]).map(row=>{
   const time=requestTime(row.startedAt),success=row.outcome==='success',label=success?'成功':outcomes[row.outcome]||'请求失败';
   const effort=row.reasoningEffort?.startsWith('budget:')?'思考预算 '+number(Number(row.reasoningEffort.slice(7))):row.reasoningEffort?'思考 '+row.reasoningEffort:'';
+  const status=row.upstreamStatus||row.status,resultMeta=Number(status)===200?'HTTP 200':`${status?`HTTP ${status} · `:''}${row.id}`,resultMetaTitle=Number(status)===200?'':` title="${esc(row.id)}"`;
   return `<tr data-global-record="${esc(row.id)}" class="${selectedIds.has(row.id)?'is-selected':''} ${success?'':'has-error'}">
    <td class="log-check-column"><input type="checkbox" data-global-select="${esc(row.id)}" aria-label="选择日志 ${esc(row.id)}" ${selectedIds.has(row.id)?'checked':''} ${deleting?'disabled':''}></td>
    <td><time ${time.iso?`datetime="${time.iso}"`:''} title="${esc(time.title)}">${esc(time.fullLabel)}</time><span class="log-state ${success?'success':row.outcome==='cancelled'?'neutral':'failure'}">${esc(label)}</span></td>
@@ -52,7 +53,7 @@ export function createGlobalLogsView({api,esc,icon,toast,getState=()=>({})}){
    <td><span class="log-stream-kind ${row.streaming?'is-stream':''}">${row.streaming?'流式':'非流式'}</span><small>${esc({responses:'Responses',messages:'Messages','chat/completions':'Chat',chat:'Chat'}[row.endpoint]||row.endpoint||'—')}</small></td>
    <td class="log-tokens" title="输入 ${number(row.inputTokens)} / 输出 ${number(row.outputTokens)} / 缓存读取 ${number(row.cacheReadTokens)} / 缓存写入 ${number(row.cacheWriteTokens)} / 推理 ${number(row.reasoningTokens)}"><strong>${number(row.totalTokens)}</strong><small>↑ ${number(row.inputTokens)}　↓ ${number(row.outputTokens)}</small></td>
    <td><div class="log-duration-pair" title="本地观测：首字为首个内容，耗时截至终止事件（非流式截至响应结束）；含网络等待，可能与上游内部计时不同"><span>首字 <b>${duration(row.firstTokenMs)}</b></span><span>耗时 <b>${duration(row.durationMs)}</b></span></div></td>
-   <td class="global-result"><button type="button" class="log-detail-summary ${success?'':'has-error'}" data-global-action="detail" data-log-id="${esc(row.id)}" title="${esc(resultText(row))}">${esc(resultText(row))}</button><small class="log-result-meta">${row.upstreamStatus||row.status?`HTTP ${row.upstreamStatus||row.status} · `:''}<span title="${esc(row.id)}">${esc(row.id)}</span></small></td>
+   <td class="global-result"><button type="button" class="log-detail-summary ${success?'':'has-error'}" data-global-action="detail" data-log-id="${esc(row.id)}" title="${esc(resultText(row))}">${esc(resultText(row))}</button><small class="log-result-meta"${resultMetaTitle}>${esc(resultMeta)}</small></td>
    <td class="log-row-actions"><button type="button" class="icon-button log-detail-button" data-global-action="detail" data-log-id="${esc(row.id)}" title="请求详情" aria-label="查看请求详情">${icon('info')}</button><button type="button" class="icon-button log-delete-button" data-global-action="delete-one" data-log-id="${esc(row.id)}" title="删除此条日志" aria-label="删除此条日志" ${deleting?'disabled':''}>${icon('trash')}</button></td>
   </tr>`;
  }).join('');}
@@ -68,7 +69,7 @@ export function createGlobalLogsView({api,esc,icon,toast,getState=()=>({})}){
     <select data-history-select id="global-log-model" aria-label="日志模型">${[['all','全部模型'],...selected(models,filters.model)].map(([v,n])=>option(v,n,filters.model)).join('')}</select>
     <select data-history-select id="global-log-provider" aria-label="日志供应商">${[['all','全部供应商'],...selected(providers,filters.provider)].map(([v,n])=>option(v,n,filters.provider)).join('')}</select>
     <select data-history-select id="global-log-client" aria-label="日志客户端">${[['all','全部客户端'],...visibleClientIds(getState()||{}).map(client=>[client,clientNames[client]])].map(([v,n])=>option(v,n,filters.client)).join('')}</select>
-    <select data-history-select id="global-log-status" aria-label="日志结果">${[['all','全部类型'],['success','成功'],['errors','错误'],['cancelled','已取消'],...(data?.options?.statuses||[]).filter(s=>s>0).map(s=>[String(s),'HTTP '+s])].map(([v,n])=>option(v,n,filters.status)).join('')}</select>
+    <select data-history-select id="global-log-status" aria-label="日志结果">${[['all','全部类型'],['success','成功'],['errors','错误'],['cancelled','已取消'],...(data?.options?.statuses||[]).filter(s=>s>0&&Number(s)!==200).map(s=>[String(s),'HTTP '+s])].map(([v,n])=>option(v,n,filters.status)).join('')}</select>
     <button type="button" class="log-filter-expand" data-global-action="advanced" aria-expanded="${advanced}">${advanced?'收起':'更多筛选'} <span>${advanced?'⌃':'⌄'}</span></button>
    </div>
    ${filters.range==='custom'?`<div class="global-log-date-row">${dateRange({prefix:'global-log',from:filters.from,to:filters.to,esc})}</div>`:''}
@@ -118,7 +119,7 @@ export function createGlobalLogsView({api,esc,icon,toast,getState=()=>({})}){
   if(target.id==='global-log-live'){automatic=target.checked;if(automatic)await refresh({live:true});return true;}
   const key={'global-log-client':'client','global-log-provider':'provider','global-log-model':'model','global-log-status':'status','global-log-range':'range','global-log-from':'from','global-log-to':'to','global-log-page-size':'pageSize','global-log-request-id':'requestId','global-log-upstream-id':'upstreamRequestId'}[target.id];
   if(!key)return false;if(['requestId','upstreamRequestId'].includes(key)){filters[key]=target.value.trim();return false;}
-  const prior=filters[key];filters[key]=key==='pageSize'?Number(target.value):target.value;
+  const prior=filters[key];filters[key]=key==='pageSize'?Number(target.value):target.value;if(key==='status'&&Number(filters.status)===200)filters.status='success';
   if(filters.range==='custom'&&filters.from>filters.to){filters[key]=prior;toast('开始日期不能晚于结束日期',true);return true;}
   if(key==='provider')filters.model='all';filters.page=1;selectedIds.clear();await refresh({reset:true});return true;
  }

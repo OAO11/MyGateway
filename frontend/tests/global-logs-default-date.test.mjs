@@ -19,6 +19,32 @@ test('global logs query defaults to today with local date boundaries',async()=>{
  assert.equal(requests[0].payload.to,localToday);
 });
 
+test('global logs exclude HTTP 200 from status filters and simplify successful result metadata',async()=>{
+ const view=createGlobalLogsView({
+  api:async()=>({rows:[{id:'r_success_123',startedAt:'2026-11-17T10:00:00Z',outcome:'success',status:200,upstreamStatus:200,provider:'provider',client:'claude',model:'model',streaming:false,endpoint:'messages',totalTokens:1}],page:1,pageCount:1,options:{statuses:[200,500]}}),
+  esc:String,icon:()=>'',toast:()=>{},getState:()=>({})
+ });
+
+ await view.refresh();
+ const html=view.render();
+ const statuses=html.match(/<select[^>]*id="global-log-status"[^>]*>([\s\S]*?)<\/select>/)?.[1];
+ assert.ok(statuses);
+ assert.match(statuses,/<option value="success"[^>]*>成功<\/option>/);
+ assert.doesNotMatch(statuses,/<option value="200"/);
+ assert.match(statuses,/<option value="500"[^>]*>HTTP 500<\/option>/);
+ assert.match(html,/<small class="log-result-meta">HTTP 200<\/small>/);
+ assert.doesNotMatch(html,/HTTP 200 · r_success_123/);
+});
+
+test('legacy HTTP 200 status selection maps to success',async()=>{
+ const requests=[];
+ const view=createGlobalLogsView({api:async(method,payload)=>{requests.push(payload);return{rows:[],page:1,pageCount:1};},esc:String,icon:()=>'',toast:()=>{},getState:()=>({})});
+
+ await view.change({id:'global-log-status',value:'200'});
+
+ assert.equal(requests.at(-1).status,'success');
+});
+
 test('advanced filters toggle in place and stay open across view renders',async()=>{
  const view=createGlobalLogsView({api:async()=>({rows:[],page:1,pageCount:1}),esc:String,icon:()=>'',toast:()=>{},getState:()=>({})});
  const panel={hidden:true};

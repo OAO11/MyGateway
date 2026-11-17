@@ -36,3 +36,22 @@ test('usage rankings show a neutral empty state when nothing has reported token 
  await view.refresh();
  assert.equal((view.render().match(/当前范围暂无已上报 Tokens/g)||[]).length,2);
 });
+
+test('usage status filters exclude HTTP 200 but keep other response codes',async()=>{
+ const {view}=fixture({...response,options:{...response.options,statuses:[200,500]}});
+ await view.refresh();
+
+ const html=view.render();
+ const statuses=html.match(/<select[^>]*id="usage-status"[^>]*>([\s\S]*?)<\/select>/)?.[1];
+ assert.ok(statuses);
+ assert.match(statuses,/<option value="success"[^>]*>成功<\/option>/);
+ assert.doesNotMatch(statuses,/<option value="200"/);
+ assert.match(statuses,/<option value="500"[^>]*>HTTP 500<\/option>/);
+});
+
+test('legacy HTTP 200 usage filter selection maps to success',async()=>{
+ const {view,requests}=fixture(response);
+ await view.change({id:'usage-status',value:'200'});
+
+ assert.equal(requests.at(-1).payload.status,'success');
+});

@@ -210,11 +210,8 @@ jobs:
           $notes = @(
             '## Changes',
             '',
-            '- Add Settings > Client statusline with separate Claude Code and Codex CLI editors, terminal previews, and save/apply controls.',
-            '- Claude: read existing ccstatusline layouts; search components, reorder multiple rows, edit colors and Powerline settings. Bundle verified ccstatusline-zh 2.2.33 for offline rendering.',
-            '- Codex: select and reorder native statusline items and configure native colors. Preserve existing and unknown component identifiers.',
-            '- Preserve unrelated model, MCP and proxy settings; encrypt the original statusline fields for restore and reject saves after external configuration changes.',
-            '- Preview uses sample data without executing custom commands. No import/export controls. Reopen the CLI after saving to load the new statusline.',
+            '- Remove HTTP 200 from error-status filters because successful requests already have a dedicated Success filter.',
+            '- Display successful HTTP 200 log metadata without appending the internal request ID.',
             '',
             "Use Settings > Application updates to install v$version, or install the full Setup. Providers, scripts, usage statistics and logs are preserved.",
             'Assets: Windows x64 Setup, program update ZIP, latest.json and SHA256SUMS.txt.'
