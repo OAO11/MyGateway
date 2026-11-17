@@ -1,5 +1,6 @@
 import type {Session,SessionEntry,SessionTranscript} from '../../contracts.ts';
 import {clientIcon} from '../clients/client-icons.ts';
+import {renderRequestTime} from '../../renderer/request-time.ts';
 
 export function transcriptItems(entries:SessionEntry[]){
  const calls=new Map<string,SessionEntry>(),items:SessionEntry[]=[];
@@ -24,8 +25,6 @@ export function transcriptText(text:string,esc:(value:unknown)=>string){
  }).join('');
 }
 const names={codex:'Codex',claude:'Claude Code',opencode:'OpenCode'};
-const date=(value?:string)=>value&&!Number.isNaN(Date.parse(value))?new Date(value).toLocaleString():'';
-const messageDate=(value?:string)=>value&&!Number.isNaN(Date.parse(value))?new Date(value).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'';
 const statusLabel=(status?:string)=>({error:'失败',failed:'失败',success:'成功',completed:'已完成',running:'执行中',pending:'等待中'}[status||'']||'已记录');
 export function createSessionTranscriptView({api,esc,icon,toast,onChange=()=>{},copyText=(text:string)=>navigator.clipboard.writeText(text)}){
  let session:Session|null=null,entries:SessionEntry[]=[],warnings:string[]=[],cursor='',hasMore=false,loading=false,error='',request=0,filter='all',search='',scrollTop=0,opened=new Set<string>(),openAll=false,focusHeading=false,resetViewport=false,resetExpansion=false;
@@ -64,19 +63,19 @@ export function createSessionTranscriptView({api,esc,icon,toast,onChange=()=>{},
    <header class="session-page-header transcript-page-header"><div class="page-heading"><div class="transcript-heading" tabindex="-1"><h1>会话对话</h1><p>查看本地对话内容与工具执行记录。</p></div><div class="heading-actions">${button('back',icon('arrow-left')+'返回会话列表')}${button('refresh',icon('refresh')+'刷新',loading)}</div></div></header>
    <section class="panel transcript-panel" aria-label="对话记录">
    <div class="panel-head transcript-header"><div class="transcript-identity">${clientIcon(session.client)}<div><h2 title="${esc(session.title)}">${esc(session.title)}</h2><p>${names[session.client]}<span class="transcript-session-id" title="${esc(session.id)}">${esc(session.id)}</span></p></div></div><div class="transcript-header-actions">${button('resume',icon('copy')+'复制恢复命令',!session.resumable)}</div></div>
-   <div class="transcript-meta"><span class="transcript-directory" title="${esc(session.directory)}">${icon('folder')}<span>${esc(session.directory)}</span></span><span>${esc(date(session.createdAt)||date(session.updatedAt))}</span>${session.model?`<span class="badge">${esc(session.model)}</span>`:''}<span class="transcript-counts">已加载 ${questions} 条用户消息 · ${tools} 次工具调用${failures?` · <strong>${failures} 次失败</strong>`:''}</span></div>
+   <div class="transcript-meta"><span class="transcript-directory" title="${esc(session.directory)}">${icon('folder')}<span>${esc(session.directory)}</span></span><span>${renderRequestTime(session.createdAt||session.updatedAt,esc)}</span>${session.model?`<span class="badge">${esc(session.model)}</span>`:''}<span class="transcript-counts">已加载 ${questions} 条用户消息 · ${tools} 次工具调用${failures?` · <strong>${failures} 次失败</strong>`:''}</span></div>
    <div class="transcript-toolbar"><div class="transcript-tabs" role="group" aria-label="内容筛选">${[['all','全部'],['dialogue','对话'],['tools','工具']].map(([value,label])=>`<button type="button" data-transcript-action="filter" data-value="${value}" aria-pressed="${filter===value}">${label}</button>`).join('')}</div><label class="transcript-search">${icon('search')}<input id="transcript-search" type="search" aria-label="搜索已加载内容" placeholder="搜索已加载内容…" value="${esc(search)}"></label><div class="transcript-toolbar-actions">${button('expand',openAll?'收起工具':'展开工具')}${button('bottom',icon('arrow-down')+'底部')}</div></div>
    ${warnings.map(w=>`<div class="transcript-warning" role="status">${esc(w)}</div>`).join('')}
    <div class="transcript-scroll" tabindex="0" aria-label="对话时间线" aria-busy="${loading}">
     ${visible.map(entry=>{
-     if(entry.kind==='event')return `<div class="transcript-event">${esc(entry.text)} <time>${esc(date(entry.time))}</time></div>`;
+     if(entry.kind==='event')return `<div class="transcript-event">${esc(entry.text)} ${renderRequestTime(entry.time,esc)}</div>`;
      if(entry.kind==='message'){
       const user=entry.role==='user',name=user?'你':names[session.client];
       const avatar=user?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>':clientIcon(session.client);
-      return `<article class="transcript-message ${user?'is-user':'is-assistant'}" aria-label="${esc(name)}的消息"><div class="transcript-avatar" aria-hidden="true">${avatar}</div><div class="transcript-message-content"><div class="transcript-message-meta"><strong>${esc(name)}</strong><time title="${esc(date(entry.time))}">${esc(messageDate(entry.time))}</time><button type="button" class="transcript-copy" data-transcript-action="copy-message" data-message-id="${esc(entry.id)}" aria-label="复制消息" title="复制消息">${icon('copy')}</button>${entry.phase==='commentary'?'<span class="badge">执行过程</span>':''}</div><div class="transcript-bubble">${transcriptText(entry.text,esc)}</div></div></article>`;
+      return `<article class="transcript-message ${user?'is-user':'is-assistant'}" aria-label="${esc(name)}的消息"><div class="transcript-avatar" aria-hidden="true">${avatar}</div><div class="transcript-message-content"><div class="transcript-message-meta"><strong>${esc(name)}</strong>${renderRequestTime(entry.time,esc)}<button type="button" class="transcript-copy" data-transcript-action="copy-message" data-message-id="${esc(entry.id)}" aria-label="复制消息" title="复制消息">${icon('copy')}</button>${entry.phase==='commentary'?'<span class="badge">执行过程</span>':''}</div><div class="transcript-bubble">${transcriptText(entry.text,esc)}</div></div></article>`;
      }
      const failed=['error','failed'].includes(entry.status);
-     return `<details class="transcript-tool ${failed?'is-error':''}" data-transcript-entry="${esc(entry.id)}" ${opened.has(entry.id)?'open':''}><summary><span class="transcript-tool-dot"></span><strong>${esc(entry.name||'工具输出')}</strong><span class="transcript-tool-status">${statusLabel(entry.status)}</span><time>${esc(date(entry.time))}</time></summary>${opened.has(entry.id)?toolBody(entry):''}</details>`;
+     return `<details class="transcript-tool ${failed?'is-error':''}" data-transcript-entry="${esc(entry.id)}" ${opened.has(entry.id)?'open':''}><summary><span class="transcript-tool-dot"></span><strong>${esc(entry.name||'工具输出')}</strong><span class="transcript-tool-status">${statusLabel(entry.status)}</span>${renderRequestTime(entry.time,esc)}</summary>${opened.has(entry.id)?toolBody(entry):''}</details>`;
     }).join('')}
     ${!visible.length&&!loading&&!error?'<div class="transcript-empty">'+(entries.length?'没有匹配的内容。':'当前记录没有可展示的对话内容。')+'</div>':''}
     ${error?`<div class="transcript-load-error" role="alert">${esc(error)} ${button('retry','重试')}</div>`:''}

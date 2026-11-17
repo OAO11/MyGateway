@@ -72,7 +72,7 @@ test('chat bubbles include avatars, timestamps and copy the exact original messa
  assert.match(html,/transcript-message is-user/);assert.match(html,/transcript-message is-assistant/);
  assert.equal((html.match(/class="transcript-avatar"/g)||[]).length,2);
  assert.equal((html.match(/aria-label="复制消息"/g)||[]).length,2);
- assert.match(html,/11\/11/);assert.match(html,/&lt;img/);assert.doesNotMatch(html,/<img src=x/);
+ assert.match(html,/2026-11-11 \d{2}:\d{2}:00/);assert.match(html,/&lt;img/);assert.doesNotMatch(html,/<img src=x/);
  await view.handle({closest:()=>({dataset:{transcriptAction:'copy-message',messageId:'a'}})});
  assert.deepEqual(copied,[raw]);assert.deepEqual(notices,[['消息已复制']]);
 });

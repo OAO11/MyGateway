@@ -37,21 +37,20 @@ test('usage rankings show a neutral empty state when nothing has reported token 
  assert.equal((view.render().match(/当前范围暂无已上报 Tokens/g)||[]).length,2);
 });
 
-test('usage status filters exclude HTTP 200 but keep other response codes',async()=>{
- const {view}=fixture({...response,options:{...response.options,statuses:[200,500]}});
+test('usage status filters contain only result categories regardless of recorded HTTP codes',async()=>{
+ const {view}=fixture({...response,options:{...response.options,statuses:[0,200,201,404,429,500,503]}});
  await view.refresh();
 
  const html=view.render();
  const statuses=html.match(/<select[^>]*id="usage-status"[^>]*>([\s\S]*?)<\/select>/)?.[1];
  assert.ok(statuses);
- assert.match(statuses,/<option value="success"[^>]*>成功<\/option>/);
- assert.doesNotMatch(statuses,/<option value="200"/);
- assert.match(statuses,/<option value="500"[^>]*>HTTP 500<\/option>/);
+ assert.deepEqual([...statuses.matchAll(/<option value="([^"]+)"[^>]*>([^<]+)<\/option>/g)].map(([,value,label])=>[value,label]),[['all','全部状态'],['success','成功'],['errors','错误'],['failed','失败'],['cancelled','已取消']]);
 });
 
-test('legacy HTTP 200 usage filter selection maps to success',async()=>{
+test('usage submits every result category and resets obsolete HTTP selections',async()=>{
  const {view,requests}=fixture(response);
- await view.change({id:'usage-status',value:'200'});
-
- assert.equal(requests.at(-1).payload.status,'success');
+ for(const status of ['success','errors','failed','cancelled','all','200','404']){
+  await view.change({id:'usage-status',value:status});
+  assert.equal(requests.at(-1).payload.status,['200','404'].includes(status)?'all':status);
+ }
 });

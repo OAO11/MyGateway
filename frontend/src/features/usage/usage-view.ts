@@ -1,6 +1,7 @@
 import {chartTime,mountChartTooltip} from '../../renderer/chart-time.ts';
 import type {UsageStatus} from "../../contracts.ts";
-import {requestTime} from '../../renderer/request-time.ts';
+import {renderRequestTime} from '../../renderer/request-time.ts';
+import {requestStatusFilters,normalizeRequestStatus,requestOutcomeLabel,renderRequestStatus} from '../../renderer/request-status.ts';
 import {createDatePickers,dateRange} from '../../renderer/date-picker.ts';
 import {createHistorySelects} from '../../renderer/history-select.ts';
 import {renderPagination} from '../../renderer/pagination.ts';
@@ -9,11 +10,10 @@ const quantity=(value,compact=false)=>value===null||value===undefined?'—':comp
 const percent=v=>v===null||v===undefined?'—':(v*100).toFixed(1)+'%';
 const seconds=v=>v===null||v===undefined?'—':(v/1000).toFixed(v<1000?2:1)+'s';
 const usageNotes={capture_limit:'响应超出用量捕获上限',invalid_usage:'上游用量字段无效',invalid_payload:'响应格式无法解析',unsupported_content_type:'不支持的响应内容类型',unsupported_encoding:'不支持的响应压缩',decode_failed:'压缩响应解析失败',decode_timeout:'解压用量超时',incomplete_stream:'流未完成，已上报用量可能不完整',local_rejection:'请求未送至上游'};
-const outcomes={success:'成功',http_error:'上游错误',network_error:'连接失败',cancelled:'客户端取消',interrupted:'响应中断',stream_error:'流内错误',rejected:'网关拒绝'};
 function localDate(d=new Date()){return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
 const columnPreferenceKey='usage.request-columns.v1';
 const requestColumns=[
- {id:'time',label:'时间',width:150},
+ {id:'time',label:'时间',width:170},
  {id:'client',label:'应用',width:118},
  {id:'provider',label:'供应商',width:125},
  {id:'model',label:'模型',width:168},
@@ -84,7 +84,7 @@ export function createUsageView({api,esc,icon,toast,storage}){
  }
  function requestCell(row,column){
   let value='',title='',className=column.numeric?'usage-number':'';
-  if(column.id==='time'){const time=requestTime(row.startedAt);title=time.title;value=time.iso?'<time datetime="'+time.iso+'">'+esc(time.label)+'</time>':'—';}
+  if(column.id==='time')value=renderRequestTime(row.startedAt,esc);
   else if(column.id==='client')value='<span class="usage-client-name">'+clientIcon(row.client)+esc(row.client==='claude'?'Claude':clientNames[row.client]||row.client)+'</span>';
   else if(column.id==='provider'){title=row.provider;className='cell-truncate';value=esc(row.provider);}
   else if(column.id==='model'){title=row.model+' · '+(row.endpoint||'');className='cell-truncate';value='<code>'+esc(row.model)+'</code>';}
@@ -98,9 +98,9 @@ export function createUsageView({api,esc,icon,toast,storage}){
   else if(column.id==='first-token')value=seconds(row.firstTokenMs);
   else if(column.id==='duration')value=seconds(row.durationMs);
   else if(column.id==='status'){
-   const outcome=outcomes[row.outcome]||row.outcome||'未知状态';
+   const outcome=requestOutcomeLabel(row.outcome);
    title=[outcome,row.usageNote&&(usageNotes[row.usageNote]||'用量未知'),row.errorMessage].filter(Boolean).join(' · ');
-   value='<span class="usage-http-status '+(row.outcome==='success'?'success':'error')+'">'+(row.status||'—')+'</span>'+(row.outcome!=='success'?'<small class="usage-request-outcome">'+esc(outcome)+'</small>':'');
+   value=renderRequestStatus(row,esc);
   }
   return '<td data-usage-cell="'+column.id+'" class="'+className+'"'+(title?' title="'+esc(title)+'"':'')+'>'+value+'</td>';
  }
@@ -125,14 +125,13 @@ export function createUsageView({api,esc,icon,toast,storage}){
   const chart=`<div class="usage-chart-head"><strong>${chartMetric==='tokens'?'已上报 Tokens':'请求数'} · 按${data?.bucket==='hour'?'小时':data?.bucket==='month'?'月':'天'}</strong><div class="usage-chart-switch"><button data-usage-action="chart" data-usage-metric="tokens" class="${chartMetric==='tokens'?'active':''}">Tokens</button><button data-usage-action="chart" data-usage-metric="requests" class="${chartMetric==='requests'?'active':''}">请求数</button></div></div>${chartSvg(data?.chart||[],chartMetric,esc,data?.bucket||'hour')}`;
   const ranking=(title,items,key)=>{const maxTokens=Math.max(1,...items.map(item=>Number(item.totalTokens)||0));const rows=items.length?`<ol class="usage-rank-list">${items.map((item,index)=>{const name=item[key]||'未路由供应商',tokens=Number(item.totalTokens)||0,width=Math.max(0,Math.min(100,tokens/maxTokens*100));return`<li><span class="usage-rank-position">${index+1}</span><div class="usage-rank-entry"><strong title="${esc(name)}">${esc(name)}</strong><span class="usage-rank-track"><i style="width:${width}%"></i></span></div><b title="${quantity(tokens)} Tokens">${quantity(tokens,true)}</b></li>`;}).join('')}</ol>`:`<div class="usage-rank-empty">${busy?'正在统计…':error?'暂不可用':'当前范围暂无已上报 Tokens'}</div>`;return`<section class="usage-ranking-group"><div class="usage-ranking-heading"><h3>${title}</h3><span>按已上报用量</span></div>${rows}</section>`;};
   const rankings=`<section class="panel usage-ranking-panel" aria-label="用量排行统计" aria-busy="${busy}"><div class="usage-ranking-columns">${ranking('Top 供应商 Tokens',data?.topProviders||[],'provider')}${ranking('Top 模型 Tokens',data?.topModels||[],'model')}</div></section>`;
-  const statuses=(data?.options.statuses||[]).filter(status=>Number(status)!==200);
-  const tabs=`<div class="usage-table-toolbar"><div class="usage-tabs" role="tablist" aria-label="统计视图">${[['requests','请求日志'],['providers','供应商'],['models','模型']].map(([t,n])=>`<button role="tab" aria-selected="${filters.tab===t}" class="${filters.tab===t?'active':''}" data-usage-action="tab" data-usage-tab="${t}" ${busy?'disabled':''}>${n} <span>${quantity(counts[t])}</span></button>`).join('')}</div><div class="usage-table-controls"><select data-history-select id="usage-status" aria-label="请求状态" ${busy?'disabled':''}>${[['all','全部状态'],['success','成功'],['errors','失败 / 中断'],['cancelled','取消'],...(!['all','success','errors','cancelled'].includes(filters.status)&&!statuses.some(s=>String(s)===filters.status)?[[filters.status,`HTTP ${filters.status}（当前无记录）`]]:[]),...statuses.map(s=>[String(s),`HTTP ${s}`])].map(([v,n])=>option(v,n,filters.status)).join('')}</select>${filters.tab==='requests'?columnPicker():''}</div></div>`;
+  const tabs=`<div class="usage-table-toolbar"><div class="usage-tabs" role="tablist" aria-label="统计视图">${[['requests','请求日志'],['providers','供应商'],['models','模型']].map(([t,n])=>`<button role="tab" aria-selected="${filters.tab===t}" class="${filters.tab===t?'active':''}" data-usage-action="tab" data-usage-tab="${t}" ${busy?'disabled':''}>${n} <span>${quantity(counts[t])}</span></button>`).join('')}</div><div class="usage-table-controls"><select data-history-select id="usage-status" aria-label="请求状态" ${busy?'disabled':''}>${[['all','全部状态'],...requestStatusFilters].map(([v,n])=>option(v,n,filters.status)).join('')}</select>${filters.tab==='requests'?columnPicker():''}</div></div>`;
   const currentRows=rowsContext===context()?data?.rows:[];
   let rows='';if(currentRows?.length){if(filters.tab==='requests')rows=requestTable(currentRows);
    else rows=`<table class="table usage-table usage-group-table"><thead><tr><th>供应商${filters.tab==='models'?' / 模型':''}</th><th>请求数</th><th>成功率</th><th>总 Tokens</th><th>新增输入</th><th>输出</th><th>缓存命中率</th><th>平均首字</th><th>平均耗时</th></tr></thead><tbody>${currentRows.map(r=>`<tr><td title="${esc(r.provider+(r.model?' / '+r.model:''))}"><strong>${esc(r.provider)}</strong>${r.model?`<code>${esc(r.model)}</code>`:''}</td>${valueCell(r.requests)}<td class="usage-number">${percent(r.successRate)}</td>${valueCell(r.totalTokens,`${r.knownUsage}/${r.requests} 条完整用量`)}${valueCell(r.newInputTokens)}${valueCell(r.outputTokens)}<td class="usage-number">${percent(r.cacheHitRate)}</td><td class="usage-number">${seconds(r.avgFirstTokenMs)}</td><td class="usage-number">${seconds(r.avgDurationMs)}</td></tr>`).join('')}</tbody></table>`;
   }else rows=`<div class="usage-empty"><strong>${busy?'正在读取统计…':error?'暂时无法读取用量记录':'当前筛选范围暂无请求记录'}</strong><small>${error?'请稍后刷新重试。':'可更换日期或筛选条件。'}</small></div>`;
   const footer=renderPagination({summary:`共 ${quantity(data?.totalRows??0)} ${filters.tab==='requests'?'条记录':'项'} · 共 ${data?.pageCount||1} 页`,page:filters.page,pageCount:data?.pageCount||1,pageSize:filters.pageSize,actionAttribute:'data-usage-action',pageAttribute:'data-usage-page',sizeId:'usage-page-size',sizeLabel:'每页记录数',className:'pagination-bar usage-pagination',disabled:busy});
-  return`<div class="usage-page-top"><div class="usage-heading"><div><h1><span class="usage-heading-emblem">${icon('chart')}</span>用量统计</h1><p>查看模型使用情况，支持多维度统计分析</p></div><button class="button secondary small" data-usage-action="refresh" ${busy?'disabled':''}>${icon('refresh')}${busy?'读取中…':'刷新'}</button></div>${notices}${storageWarning}${error?`<div class="error-banner" role="alert">${esc(error)}</div>`:''}${filtersHtml}</div><div class="usage-scroll" tabindex="0" aria-label="用量详情和请求列表"><section class="panel usage-overview">${metrics}<div class="usage-chart">${chart}</div></section>${rankings}<section class="panel usage-log-panel">${tabs}<div class="usage-records" tabindex="0" aria-label="用量统计记录" data-usage-context="${esc(context())}" data-usage-selection="${esc(selection())}" data-usage-tab="${filters.tab}" aria-busy="${busy}">${rows}</div>${footer}</section></div><div class="usage-footnote">${icon('info')}<span>Tokens 来自上游响应的 usage；首字和耗时为网关本地观测，包含网络等待。<small>完整历史保存在当前数据目录；不按条数自动清理。— 表示用量未知或未上报，不含费用。${data?.refreshedAt?'上次读取 '+new Date(data.refreshedAt).toLocaleTimeString():''}${filters.page>1?' · 翻页保持当前快照，刷新可查看新请求。':''}</small></span></div>`;
+  return`<div class="usage-page-top"><div class="usage-heading"><div><h1><span class="usage-heading-emblem">${icon('chart')}</span>用量统计</h1><p>查看模型使用情况，支持多维度统计分析</p></div><button class="button secondary small" data-usage-action="refresh" ${busy?'disabled':''}>${icon('refresh')}${busy?'读取中…':'刷新'}</button></div>${notices}${storageWarning}${error?`<div class="error-banner" role="alert">${esc(error)}</div>`:''}${filtersHtml}</div><div class="usage-scroll" tabindex="0" aria-label="用量详情和请求列表"><section class="panel usage-overview">${metrics}<div class="usage-chart">${chart}</div></section>${rankings}<section class="panel usage-log-panel">${tabs}<div class="usage-records" tabindex="0" aria-label="用量统计记录" data-usage-context="${esc(context())}" data-usage-selection="${esc(selection())}" data-usage-tab="${filters.tab}" aria-busy="${busy}">${rows}</div>${footer}</section></div><div class="usage-footnote">${icon('info')}<span>Tokens 来自上游响应的 usage；首字和耗时为网关本地观测，包含网络等待。<small>完整历史保存在当前数据目录；不按条数自动清理。— 表示用量未知或未上报，不含费用。${data?.refreshedAt?'上次读取 '+renderRequestTime(data.refreshedAt,esc):''}${filters.page>1?' · 翻页保持当前快照，刷新可查看新请求。':''}</small></span></div>`;
  }
  async function handle(target){
   const b=target.closest('[data-usage-action]');if(!b||b.disabled)return false;
@@ -154,7 +153,7 @@ export function createUsageView({api,esc,icon,toast,storage}){
    persistColumns();focusTarget='input[data-usage-column="'+column+'"]';return true;
   }
   const names={'usage-range':'range','usage-provider':'provider','usage-model':'model','usage-status':'status','usage-from':'from','usage-to':'to','usage-page-size':'pageSize'};
-  const key=names[target.id];if(!key||loading)return false;const previous=filters[key];filters[key]=['page','pageSize'].includes(key)?Number(target.value):target.value;if(key==='status'&&Number(filters.status)===200)filters.status='success';
+  const key=names[target.id];if(!key||loading)return false;const previous=filters[key];filters[key]=['page','pageSize'].includes(key)?Number(target.value):target.value;if(key==='status')filters.status=normalizeRequestStatus(filters.status);
   if(filters.range==='custom'&&filters.from>filters.to){filters[key]=previous;toast('开始日期不能晚于结束日期',true);return true;}if(key==='provider')filters.model='all';if(key!=='page')filters.page=1;
   if(key==='page'&&(!Number.isSafeInteger(filters.page)||filters.page<1||filters.page>(data?.pageCount||1))){filters.page=previous;toast('请输入有效页码',true);return true;}
   await refresh({reset:!['page','pageSize'].includes(key)});return true;

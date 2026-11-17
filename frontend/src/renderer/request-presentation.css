@@ -1,0 +1,34 @@
+/* Shared timestamp typography follows the global request log. */
+body[data-page] time,
+body[data-page] .app-time {
+ color: #46618b;
+ font: 500 12px/1.6 "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+ font-variant-numeric: tabular-nums;
+ letter-spacing: 0;
+ white-space: nowrap;
+}
+
+.http-status {
+ display: inline-block;
+ width: fit-content;
+ border-radius: 4px;
+ padding: 2px 5px;
+ font: 500 12px/1.6 "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+ font-variant-numeric: tabular-nums;
+ white-space: nowrap;
+}
+.http-status.success { color: #37805c; background: #edf7ef; }
+.http-status.error { color: #bc5363; background: #fff0f2; }
+.request-status { display: inline-flex; flex-direction: column; align-items: flex-start; max-width: 100%; }
+body[data-page] .request-status > .request-outcome {
+ display: block;
+ max-width: 100%;
+ margin-top: 3px;
+ color: #b46470;
+ font-size: 12px;
+ line-height: 1.5;
+ overflow: hidden;
+ text-overflow: ellipsis;
+ white-space: nowrap;
+}
+body[data-page='global-logs'] .log-status-detail { white-space: normal; }

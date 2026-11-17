@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createGlobalLogsView} from '../src/features/logs/global-logs-view.ts';
+import {createUsageView} from '../src/features/usage/usage-view.ts';
+import {requestTime,renderRequestTime} from '../src/renderer/request-time.ts';
+
+const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+const startedAt=new Date(2026,10,17,9,8,7).getTime();
+const response=row=>({rows:[{id:'r_display',client:'codex',provider:'Test',model:'model',endpoint:'responses',startedAt,...row}],summary:{requests:1},chart:[],counts:{requests:1,providers:1,models:1},page:1,pageCount:1,totalRows:1,options:{providers:[],models:[],statuses:[200,404]}});
+
+for(const [name,create] of [['global logs',createGlobalLogsView],['usage',createUsageView]]){
+ test(`${name} uses outcome-aware HTTP badges, including failed HTTP 200 streams`,async()=>{
+  for(const [status,outcome,label] of [[200,'success',''],[201,'success',''],[200,'interrupted','响应中断'],[200,'stream_error','流内错误'],[404,'http_error','上游错误'],[0,'network_error','连接失败'],[200,'cancelled','客户端取消']]){
+   const view=create({api:async()=>response({status,outcome}),esc,icon:()=>'',toast:()=>{},storage:null});
+   await view.refresh();
+   const html=view.render(),colour=outcome==='success'?'success':'error';
+   assert.match(html,new RegExp(`<span class="http-status ${colour}"[^>]*>${status||'—'}<\\/span>`));
+   if(label)assert.match(html,new RegExp(`<small class="request-outcome">${label}<\\/small>`));
+   else assert.doesNotMatch(html,/class="request-outcome"/);
+   assert.ok(html.includes(renderRequestTime(startedAt,esc)));
+  }
+ });
+}
+
+test('upstream HTTP status stays visible in global logs while usage reports the client-facing status',async()=>{
+ const options={api:async()=>response({status:502,upstreamStatus:520,outcome:'http_error'}),esc,icon:()=>'',toast:()=>{},storage:null};
+ const logs=createGlobalLogsView(options),usage=createUsageView(options);
+ await Promise.all([logs.refresh(),usage.refresh()]);
+ assert.match(logs.render(),/class="http-status error"[^>]*>520<\/span>/);
+ assert.match(usage.render(),/class="http-status error"[^>]*>502<\/span>/);
+});
+
+test('timestamps use a consistent local format and invalid history has a neutral fallback',()=>{
+ assert.equal(requestTime(startedAt).fullLabel,'2026-11-17 09:08:07');
+ assert.match(renderRequestTime(startedAt,esc),/>2026-11-17 09:08:07<\/time>/);
+ for(const value of [null,undefined,'','invalid']){
+  const html=renderRequestTime(value,esc);
+  assert.match(html,/>—<\/time>/);
+  assert.doesNotMatch(html,/datetime=|Invalid Date|NaN/);
+ }
+});

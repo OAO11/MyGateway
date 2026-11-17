@@ -210,8 +210,10 @@ jobs:
           $notes = @(
             '## Changes',
             '',
-            '- Remove HTTP 200 from error-status filters because successful requests already have a dedicated Success filter.',
-            '- Display successful HTTP 200 log metadata without appending the internal request ID.',
+            '- Replace HTTP code filters in Global logs and Usage with Success, Error, Failed and Cancelled result categories.',
+            '- Separate upstream/stream errors from connection failures and interrupted responses; cancelled requests have their own filter.',
+            '- Use consistent HTTP status badges throughout the app, keeping interrupted HTTP 200 responses visibly marked as errors.',
+            '- Unify timestamps with the Global logs font and local YYYY-MM-DD HH:mm:ss format.',
             '',
             "Use Settings > Application updates to install v$version, or install the full Setup. Providers, scripts, usage statistics and logs are preserved.",
             'Assets: Windows x64 Setup, program update ZIP, latest.json and SHA256SUMS.txt.'

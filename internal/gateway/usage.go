@@ -172,7 +172,10 @@ func (q usageFilter) where(dim bool) (string, []any) {
 	case "success":
 		cs = append(cs, "outcome='success'")
 	case "errors":
-		cs = append(cs, "outcome!='success'")
+		cs = append(cs, "outcome IN ('http_error','stream_error','rejected')")
+	case "failed":
+		// Transport failures, interruptions and unclassified historical failures.
+		cs = append(cs, "outcome NOT IN ('success','http_error','stream_error','rejected','cancelled')")
 	case "cancelled":
 		cs = append(cs, "outcome='cancelled'")
 	default:

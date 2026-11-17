@@ -236,10 +236,6 @@ main.usage-page{padding:18px 24px 14px;gap:10px}.usage-heading{margin-bottom:10p
 .usage-request-table th{text-align:left;white-space:nowrap}
 .usage-request-table th.usage-number{text-align:right}
 .usage-request-table td{overflow:hidden;text-overflow:ellipsis}
-.usage-http-status{display:inline-block;border-radius:4px;padding:2px 5px;font-size:10px;font-variant-numeric:tabular-nums}
-.usage-http-status.success{color:#37805c;background:#edf7ef}
-.usage-http-status.error{color:#bc5363;background:#fff0f2}
-.usage-request-outcome{display:block;margin-top:3px;color:#b46470;font-size:9px;overflow:hidden;text-overflow:ellipsis}
 
 .usage-column-options label>span{color:inherit}
 

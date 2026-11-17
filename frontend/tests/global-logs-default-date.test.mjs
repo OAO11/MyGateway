@@ -19,9 +19,9 @@ test('global logs query defaults to today with local date boundaries',async()=>{
  assert.equal(requests[0].payload.to,localToday);
 });
 
-test('global logs exclude HTTP 200 from status filters and simplify successful result metadata',async()=>{
+test('global logs offer only result categories regardless of recorded HTTP codes',async()=>{
  const view=createGlobalLogsView({
-  api:async()=>({rows:[{id:'r_success_123',startedAt:'2026-11-17T10:00:00Z',outcome:'success',status:200,upstreamStatus:200,provider:'provider',client:'claude',model:'model',streaming:false,endpoint:'messages',totalTokens:1}],page:1,pageCount:1,options:{statuses:[200,500]}}),
+  api:async()=>({rows:[{id:'r_success_123',startedAt:'2026-11-17T10:00:00Z',outcome:'success',status:200,upstreamStatus:200,provider:'provider',client:'claude',model:'model',streaming:false,endpoint:'messages',totalTokens:1}],page:1,pageCount:1,options:{statuses:[0,200,201,404,429,500,503]}}),
   esc:String,icon:()=>'',toast:()=>{},getState:()=>({})
  });
 
@@ -29,20 +29,19 @@ test('global logs exclude HTTP 200 from status filters and simplify successful r
  const html=view.render();
  const statuses=html.match(/<select[^>]*id="global-log-status"[^>]*>([\s\S]*?)<\/select>/)?.[1];
  assert.ok(statuses);
- assert.match(statuses,/<option value="success"[^>]*>成功<\/option>/);
- assert.doesNotMatch(statuses,/<option value="200"/);
- assert.match(statuses,/<option value="500"[^>]*>HTTP 500<\/option>/);
- assert.match(html,/<small class="log-result-meta">HTTP 200<\/small>/);
- assert.doesNotMatch(html,/HTTP 200 · r_success_123/);
+ assert.deepEqual([...statuses.matchAll(/<option value="([^"]+)"[^>]*>([^<]+)<\/option>/g)].map(([,value,label])=>[value,label]),[['all','全部类型'],['success','成功'],['errors','错误'],['failed','失败'],['cancelled','已取消']]);
+ assert.match(html,/<span class="http-status success"[^>]*>200<\/span>/);
+ assert.doesNotMatch(html,/HTTP 200 · r_success_123|log-result-meta/);
 });
 
-test('legacy HTTP 200 status selection maps to success',async()=>{
+test('global logs submit every result category and reset obsolete HTTP selections',async()=>{
  const requests=[];
  const view=createGlobalLogsView({api:async(method,payload)=>{requests.push(payload);return{rows:[],page:1,pageCount:1};},esc:String,icon:()=>'',toast:()=>{},getState:()=>({})});
 
- await view.change({id:'global-log-status',value:'200'});
-
- assert.equal(requests.at(-1).status,'success');
+ for(const status of ['success','errors','failed','cancelled','all','200','404']){
+  await view.change({id:'global-log-status',value:status});
+  assert.equal(requests.at(-1).status,['200','404'].includes(status)?'all':status);
+ }
 });
 
 test('advanced filters toggle in place and stay open across view renders',async()=>{
