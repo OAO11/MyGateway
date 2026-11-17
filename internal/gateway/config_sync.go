@@ -172,6 +172,8 @@ func managedPaths(client, key string, objects ...M) [][]string {
 			}
 		} else {
 			top("defaultProvider", "defaultModel", "enabledModels")
+			add("retry", "enabled")
+			add("retry", "maxRetries")
 			add("compaction", "enabled")
 			for _, o := range objects {
 				for k := range object(o["modelThinkingLevels"]) {

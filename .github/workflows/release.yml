@@ -214,6 +214,8 @@ jobs:
             '- Separate upstream/stream errors from connection failures and interrupted responses; cancelled requests have their own filter.',
             '- Use consistent HTTP status badges throughout the app, keeping interrupted HTTP 200 responses visibly marked as errors.',
             '- Unify timestamps with the Global logs font and local YYYY-MM-DD HH:mm:ss format.',
+            '- Set native retry limits to 15 for Codex, Claude Code and Pi; OpenCode does not expose a configurable retry count.',
+            '- Retries do not switch providers and do not guarantee automatic turn continuation after the client surfaces a final error.',
             '',
             "Use Settings > Application updates to install v$version, or install the full Setup. Providers, scripts, usage statistics and logs are preserved.",
             'Assets: Windows x64 Setup, program update ZIP, latest.json and SHA256SUMS.txt.'

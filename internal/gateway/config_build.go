@@ -69,7 +69,7 @@ func budget(m Model) int { ctx, input, _ := ModelLimits(m); return min(input, ct
 
 var claudeFamily = regexp.MustCompile(`(?i)claude-(opus|sonnet|haiku|fable|mythos)([-./]|$)|^(opus|sonnet|haiku|fable|mythos)(\[1m\])?$`)
 var gatewayID = regexp.MustCompile(`^p_[a-f0-9]{12}/`)
-var claudeEnv = regexp.MustCompile(`^(ANTHROPIC_(BASE_URL|AUTH_TOKEN|API_KEY|MODEL|SMALL_FAST_MODEL|DEFAULT_.*_MODEL(_NAME)?|CUSTOM_HEADERS|CUSTOM_MODEL_OPTION.*)|CLAUDE_CODE_USE_.*|CLAUDE_CODE_(MAX_CONTEXT_TOKENS|DISABLE_1M_CONTEXT|DISABLE_NONESSENTIAL_TRAFFIC|ENABLE_GATEWAY_MODEL_DISCOVERY|AUTO_COMPACT_WINDOW|DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT)|NO_PROXY|no_proxy|DISABLE_AUTOUPDATER|DISABLE_AUTO_COMPACT|DISABLE_COMPACT|CLAUDE_AUTOCOMPACT_PCT_OVERRIDE)$`)
+var claudeEnv = regexp.MustCompile(`^(ANTHROPIC_(BASE_URL|AUTH_TOKEN|API_KEY|MODEL|SMALL_FAST_MODEL|DEFAULT_.*_MODEL(_NAME)?|CUSTOM_HEADERS|CUSTOM_MODEL_OPTION.*)|CLAUDE_CODE_USE_.*|CLAUDE_CODE_(MAX_CONTEXT_TOKENS|MAX_RETRIES|DISABLE_1M_CONTEXT|DISABLE_NONESSENTIAL_TRAFFIC|ENABLE_GATEWAY_MODEL_DISCOVERY|AUTO_COMPACT_WINDOW|DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT)|NO_PROXY|no_proxy|DISABLE_AUTOUPDATER|DISABLE_AUTO_COMPACT|DISABLE_COMPACT|CLAUDE_AUTOCOMPACT_PCT_OVERRIDE)$`)
 
 func claudeModel(r Route) string {
 	ctx, _, _ := ModelLimits(r.Model)
@@ -136,7 +136,7 @@ func BuildClientConfig(client string, state State, paths ClientPaths, current ma
 		if e != nil {
 			return nil, e
 		}
-		providers["my_gateway"] = M{"name": "My Gateway", "base_url": root + "/codex/v1", "wire_api": "responses", "requires_openai_auth": false, "experimental_bearer_token": state.GatewayToken, "model_catalog_url": root + "/codex/v1/models", "request_max_retries": 0, "stream_max_retries": 0, "supports_websockets": false}
+		providers["my_gateway"] = M{"name": "My Gateway", "base_url": root + "/codex/v1", "wire_api": "responses", "requires_openai_auth": false, "experimental_bearer_token": state.GatewayToken, "model_catalog_url": root + "/codex/v1/models", "request_max_retries": 15, "stream_max_retries": 15, "supports_websockets": false}
 		out["codexCatalog"] = CodexCatalog(state)
 		if e := ValidateCatalog(out["codexCatalog"]); e != nil {
 			return nil, e
@@ -173,7 +173,7 @@ func BuildClientConfig(client string, state State, paths ClientPaths, current ma
 				}
 			}
 		}
-		for k, v := range (M{"ANTHROPIC_BASE_URL": root + "/claude", "ANTHROPIC_AUTH_TOKEN": state.GatewayToken, "ANTHROPIC_DEFAULT_OPUS_MODEL": def, "ANTHROPIC_DEFAULT_SONNET_MODEL": def, "ANTHROPIC_DEFAULT_HAIKU_MODEL": def, "ANTHROPIC_DEFAULT_FABLE_MODEL": def, "ANTHROPIC_SMALL_FAST_MODEL": def, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "0", "CLAUDE_CODE_DISABLE_1M_CONTEXT": "0", "DISABLE_AUTOUPDATER": "1", "DISABLE_AUTO_COMPACT": "0", "DISABLE_COMPACT": "0", "CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT": "0", "CLAUDE_CODE_MAX_CONTEXT_TOKENS": fmt.Sprint(unknown), "NO_PROXY": noProxy(np), "no_proxy": noProxy(npLower)}) {
+		for k, v := range (M{"ANTHROPIC_BASE_URL": root + "/claude", "ANTHROPIC_AUTH_TOKEN": state.GatewayToken, "ANTHROPIC_DEFAULT_OPUS_MODEL": def, "ANTHROPIC_DEFAULT_SONNET_MODEL": def, "ANTHROPIC_DEFAULT_HAIKU_MODEL": def, "ANTHROPIC_DEFAULT_FABLE_MODEL": def, "ANTHROPIC_SMALL_FAST_MODEL": def, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "0", "CLAUDE_CODE_DISABLE_1M_CONTEXT": "0", "DISABLE_AUTOUPDATER": "1", "DISABLE_AUTO_COMPACT": "0", "DISABLE_COMPACT": "0", "CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT": "0", "CLAUDE_CODE_MAX_CONTEXT_TOKENS": fmt.Sprint(unknown), "CLAUDE_CODE_MAX_RETRIES": "15", "NO_PROXY": noProxy(np), "no_proxy": noProxy(npLower)}) {
 			env[k] = v
 		}
 		c["model"] = def
@@ -266,6 +266,12 @@ func BuildClientConfig(client string, state State, paths ClientPaths, current ma
 		comp["reserved"] = 0
 		delete(comp, "buffer")
 	case "pi":
+		retry, e := child(c, "retry")
+		if e != nil {
+			return nil, e
+		}
+		retry["enabled"] = true
+		retry["maxRetries"] = 15
 		providers, e := child(out["piModels"], "providers")
 		if e != nil {
 			return nil, e

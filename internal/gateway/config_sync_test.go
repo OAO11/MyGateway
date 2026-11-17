@@ -24,7 +24,7 @@ func codexConfigFixture(t *testing.T, mode string) (*ConfigSync, State) {
 		t.Fatal(err)
 	}
 	state := DefaultState()
-	state.Providers = []Provider{{ID: "p_123456789abc", Name: "Test", Enabled: true, Protocols: []string{"responses"}, Models: []Model{model}}}
+	state.Providers = []Provider{{ID: "p_123456789abc", Name: "Test", Enabled: true, Protocols: []string{"responses", "messages"}, Models: []Model{model}}}
 	state.Clients["codex"] = Client{Mode: mode, ActiveProviderID: state.Providers[0].ID, ProviderIDs: []string{state.Providers[0].ID}, ModelIDs: []string{state.Providers[0].ID + "/test-model"}}
 	return NewConfigSync(root, paths, codec), state
 }
@@ -41,8 +41,107 @@ func assertCodexIntegerRetries(t *testing.T, raw []byte) {
 		t.Fatalf("Codex unsigned retry fields cannot parse: %v", err)
 	}
 	p, ok := config.Providers["my_gateway"]
-	if !ok || p.Request != 0 || p.Stream != 0 {
+	if !ok || p.Request != 15 || p.Stream != 15 {
 		t.Fatalf("wrong retry values: %+v", config)
+	}
+}
+
+func TestClaudeRetryConfigurationIsManaged(t *testing.T) {
+	syncer, state := codexConfigFixture(t, "direct")
+	state.Clients["claude"] = state.Clients["codex"]
+	path := filepath.Join(filepath.Dir(syncer.Dir), "claude-settings.json")
+	syncer.Paths["claude"] = path
+	original := []byte("{\"env\":{\"CLAUDE_CODE_MAX_RETRIES\":\"3\",\"USER_FLAG\":\"keep\"}}")
+	if err := os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := syncer.Plan("claude", state, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Conflicts) != 0 {
+		t.Fatalf("first Claude retry sync reported a conflict: %+v", plan.Conflicts)
+	}
+	if _, err = syncer.Execute(plan, plan.Token, false); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := parseConfig(raw, "jsonc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := object(config["env"])
+	if env["CLAUDE_CODE_MAX_RETRIES"] != "15" {
+		t.Fatalf("wrong Claude retry limit: %v", env["CLAUDE_CODE_MAX_RETRIES"])
+	}
+	if env["USER_FLAG"] != "keep" {
+		t.Fatal("unmanaged Claude environment was lost")
+	}
+	restore, err := syncer.Plan("claude", state, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = syncer.Execute(restore, restore.Token, false); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(restored, original) {
+		t.Fatalf("Claude retry setting was not restored: %s, %v", restored, err)
+	}
+}
+
+func TestPiRetryConfigurationIsManaged(t *testing.T) {
+	syncer, state := codexConfigFixture(t, "direct")
+	state.Clients["pi"] = state.Clients["codex"]
+	root := filepath.Dir(syncer.Dir)
+	path := filepath.Join(root, "pi-settings.json")
+	syncer.Paths["pi"] = path
+	syncer.Paths["piModels"] = filepath.Join(root, "pi-models.json")
+	original := []byte("{\"retry\":{\"enabled\":false,\"maxRetries\":3,\"baseDelayMs\":777},\"custom\":true}")
+	if err := os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := syncer.Plan("pi", state, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = syncer.Execute(plan, plan.Token, false); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := parseConfig(raw, "jsonc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	retry := object(config["retry"])
+	if retry["enabled"] != true || num(retry["maxRetries"]) != 15 {
+		t.Fatalf("wrong Pi retry configuration: %+v", retry)
+	}
+	if num(retry["baseDelayMs"]) != 777 {
+		t.Fatal("unmanaged Pi retry setting was lost")
+	}
+	if config["custom"] != true {
+		t.Fatal("unmanaged Pi setting was lost")
+	}
+	restore, err := syncer.Plan("pi", state, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = syncer.Execute(restore, restore.Token, false); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(restored, original) {
+		t.Fatalf("Pi retry setting was not restored: %s, %v", restored, err)
+	}
+	if _, err = os.Stat(syncer.Paths["piModels"]); !os.IsNotExist(err) {
+		t.Fatal("restoring Pi configuration did not remove its generated models file")
 	}
 }
 
@@ -159,7 +258,7 @@ func TestCodexConfigRepairsLegacyFloatRetries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw = []byte(strings.Replace(string(raw), "request_max_retries = 0", "request_max_retries = 0.0", 1))
+	raw = []byte(strings.Replace(string(raw), "request_max_retries = 15", "request_max_retries = 15.0", 1))
 	if err = os.WriteFile(syncer.Paths["codex"], raw, 0600); err != nil {
 		t.Fatal(err)
 	}
