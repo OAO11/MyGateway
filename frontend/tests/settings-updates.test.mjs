@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createSettingsView} from '../src/features/settings/settings-view.ts';
+import {appSidebarVersion} from '../src/features/settings/app-update-view.ts';
 import {installedClientIds} from '../src/core/client-registry.ts';
 
 function settings(status='checking',hasToken=false,installed=[]){
@@ -9,6 +10,27 @@ function settings(status='checking',hasToken=false,installed=[]){
  return {state,view};
 }
 const button=(html,action)=>html.match(new RegExp('<button[^>]*data-action="'+action+'"[^>]*>'))?.[0]??assert.fail('Missing '+action);
+
+test('sidebar version follows the latest GitHub release and distinguishes the installed version',()=>{
+ assert.deepEqual(appSidebarVersion({currentVersion:'0.4.56',latestVersion:'v0.4.57',status:'available'}),{
+  text:'v0.4.57',title:'GitHub 最新版本 v0.4.57；当前运行版本 v0.4.56'
+ });
+ assert.deepEqual(appSidebarVersion({currentVersion:'0.4.57',latestVersion:'0.4.57',status:'current'}),{
+  text:'v0.4.57',title:'当前运行版本与 GitHub 最新稳定版一致（v0.4.57）'
+ });
+});
+
+test('sidebar version falls back to the local build if GitHub version is unavailable or malformed',()=>{
+ assert.deepEqual(appSidebarVersion({currentVersion:'0.4.56',latestVersion:'',status:'checking'}),{
+  text:'v0.4.56',title:'正在检查 GitHub 最新版本；当前运行版本 v0.4.56'
+ });
+ assert.deepEqual(appSidebarVersion({currentVersion:'0.4.56',latestVersion:'latest',status:'error'}),{
+  text:'v0.4.56',title:'GitHub 最新版本暂不可用；当前运行版本 v0.4.56'
+ });
+ assert.deepEqual(appSidebarVersion({currentVersion:'0.4.56',latestVersion:'01.2.3',status:'error'}),{
+  text:'v0.4.56',title:'GitHub 最新版本暂不可用；当前运行版本 v0.4.56'
+ });
+});
 
 test('configuration backups only list installed routing clients',()=>{
  const {state,view}=settings('idle',false,['codex']);

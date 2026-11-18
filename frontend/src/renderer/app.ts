@@ -6,7 +6,7 @@ import {createPointerRenderGate} from './pointer-render-gate.ts';
 import {applyPageContext} from './page-context.ts';
 import {THEME_PRESETS,applyTheme,currentTheme,normalizeTheme,sameTheme,themeSwatch} from '../core/theme.ts';
 import './session-transcript.css';
-import {appUpdateBusy,renderAppUpdateNotice} from '../features/settings/app-update-view.ts';
+import {appSidebarVersion,appUpdateBusy,renderAppUpdateNotice} from '../features/settings/app-update-view.ts';
 import type {GatewayMethod, MethodResult, AppSnapshot} from "../contracts.ts";
 import {eventElement, formField} from "../dom.ts";
 import {query, queryAll} from "../dom.ts";
@@ -106,8 +106,10 @@ function settingsPage(){return settingsView.render();}
 const reactModules:ReactModules=mountReactModules({activePage:page,providerCount:0,menuOrder:undefined},target=>action(()=>navigate(target)));
 const providerSorting=mountProviderSorting({root:query('#content')!,getOrder:()=>state.providers.map(provider=>provider.id),save:order=>api('saveProviderOrder',order),onSaved:()=>toast('供应商顺序已保存'),onError:error=>toast(error.message,true),onSettled:()=>refresh(),onCancel:()=>render()});
 function renderUpdateNotice(){
+ const update=state?.appUpdate,version=$('#app-version');
+ if(version){const display=appSidebarVersion(update);version.textContent=display.text;version.title=display.title;version.setAttribute('aria-label',display.title);}
  const slot=$('#app-update-notice');if(!slot)return;
- const html=renderAppUpdateNotice(state?.appUpdate,esc,icon);
+ const html=renderAppUpdateNotice(update,esc,icon);
  slot.innerHTML=html;slot.hidden=!html;
 }
 // Switching pages paints the target at once from data already in memory; the snapshot and

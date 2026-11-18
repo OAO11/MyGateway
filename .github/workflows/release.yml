@@ -210,6 +210,8 @@ jobs:
           $notes = @(
             '## Changes',
             '',
+            '- Show the latest GitHub stable version in the sidebar, with the installed version distinguished in its tooltip and a local-version fallback when GitHub cannot be checked.',
+            '- Expand each workbench client card to show configured models grouped by provider; remove the promotional heading and add-provider button, compact update status, and show the current stable state after a successful update.',
             '- Move Claude Code and Codex statusline configuration, preview and save controls into a dedicated Client Statusline navigation page.',
             '- Replace HTTP code filters in Global logs and Usage with Success, Error, Failed and Cancelled result categories.',
             '- Separate upstream/stream errors from connection failures and interrupted responses; cancelled requests have their own filter.',

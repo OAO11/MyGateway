@@ -1,6 +1,19 @@
 import type {AppUpdateStatus} from '../../contracts.ts';
 
 export const appUpdateBusy=(update:Partial<AppUpdateStatus>)=>['downloading','verifying','installing'].includes(update.status);
+const normalizedVersion=(value:string|undefined)=>{
+ const version=String(value??'').trim().replace(/^v/i,'');
+ return /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)?version:'';
+};
+export function appSidebarVersion(update:Partial<AppUpdateStatus>|undefined){
+ const current=normalizedVersion(update?.currentVersion),latest=normalizedVersion(update?.latestVersion);
+ const currentText=current?'v'+current:'版本未知';
+ if(latest){
+  const title=current&&latest===current?'当前运行版本与 GitHub 最新稳定版一致（v'+current+'）':'GitHub 最新版本 v'+latest+'；当前运行版本 '+currentText;
+  return {text:'v'+latest,title};
+ }
+ return {text:currentText,title:update?.status==='checking'?'正在检查 GitHub 最新版本；当前运行版本 '+currentText:'GitHub 最新版本暂不可用；当前运行版本 '+currentText};
+}
 const bytes=(value:number)=>{
  const size=Math.max(0,Number(value)||0);
  if(size>=1024**3)return (size/1024**3).toFixed(2)+' GB';
