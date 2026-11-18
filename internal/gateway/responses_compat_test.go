@@ -219,8 +219,6 @@ func TestResponsesCompatibilityNeverRetriesAfterOutputOrUnrelatedErrors(t *testi
 	}{
 		{"auth", 401, "application/json", foreignReasoningError},
 		{"permission", 403, "application/json", foreignReasoningError},
-		{"rate-limit", 429, "application/json", foreignReasoningError},
-		{"server-failure", 503, "application/json", foreignReasoningError},
 		{"ordinary-bad-request", 400, "application/json", `{"error":{"message":"Unsupported model"}}`},
 		{"message-is-not-an-error", 400, "application/json", `{"output":[{"text":"The encrypted content could not be verified"}]}`},
 		{"already-output", 200, "text/event-stream", "data: {\"type\":\"response.output_text.delta\",\"delta\":\"visible\"}\n\ndata: {\"type\":\"response.failed\",\"response\":" + foreignReasoningError + "}\n\n"},

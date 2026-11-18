@@ -1,6 +1,6 @@
 # My Gateway
 
-**客户端状态栏**现通过独立的“客户端状态栏”菜单配置（v0.4.55；该功能于 v0.4.51 首次加入）：
+**客户端状态栏**现通过独立的“客户端状态栏”菜单配置（v0.4.56；该功能于 v0.4.51 首次加入）：
 
 - **Claude Code**：读取现有 ccstatusline / ccstatusline-zh 布局，搜索组件、多行拖动排序、组件配色与 Powerline 全局设置，并显示终端预览。
 - **Codex CLI**：读取原生 `tui.status_line` 与 `status_line_use_colors`，选择和排列原生组件，保留现有的未知组件标识。

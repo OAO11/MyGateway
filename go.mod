@@ -2,6 +2,8 @@ module mygateway
 
 go 1.26.0
 
+toolchain go1.26.11
+
 require (
 	github.com/andybalholm/brotli v1.2.8
 	github.com/pelletier/go-toml/v2 v2.4.3

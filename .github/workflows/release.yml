@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          go-version: '1.26.3'
+          go-version: '1.26.11'
           cache: true
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -216,6 +216,7 @@ jobs:
             '- Use consistent HTTP status badges throughout the app, keeping interrupted HTTP 200 responses visibly marked as errors.',
             '- Unify timestamps with the Global logs font and local YYYY-MM-DD HH:mm:ss format.',
             '- Set native retry limits to 15 for Codex, Claude Code and Pi; OpenCode does not expose a configurable retry count.',
+            '- Retry upstream HTTP 429 responses up to five times, and selected transient HTTP/network failures up to two times, before returning an error. Retry-After is honored up to 30 seconds; a stream already sent to the client is never replayed.',
             '- Retries do not switch providers and do not guarantee automatic turn continuation after the client surfaces a final error.',
             '',
             "Use Settings > Application updates to install v$version, or install the full Setup. Providers, scripts, usage statistics and logs are preserved.",

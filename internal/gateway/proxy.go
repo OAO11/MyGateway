@@ -382,14 +382,42 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		res, e = g.client.Do(out)
 		if e != nil {
 			release()
-			row["outcome"] = "network_error"
 			if req.Context().Err() != nil {
 				row["outcome"] = "cancelled"
+				return
 			}
+			if attempt < upstreamMaxRetries && retryableUpstreamError(e) {
+				if waitForUpstreamRetry(ctx, upstreamRetryDelay(nil, attempt, time.Now())) {
+					continue
+				}
+				if req.Context().Err() != nil {
+					row["outcome"] = "cancelled"
+					return
+				}
+				row["outcome"] = "network_error"
+				reject(http.StatusGatewayTimeout, "等待上游重试超时")
+				return
+			}
+			row["outcome"] = "network_error"
 			reject(502, "上游连接失败："+SanitizeError(e.Error(), secrets...))
 			return
 		}
-		if protocol == "responses" && attempt == 0 && responsesState(body["input"]) {
+		if retryableUpstreamStatus(res.StatusCode) && attempt < upstreamRetryLimit(res.StatusCode) {
+			delay := upstreamRetryDelay(res, attempt, time.Now())
+			_ = res.Body.Close()
+			release()
+			if waitForUpstreamRetry(ctx, delay) {
+				continue
+			}
+			if req.Context().Err() != nil {
+				row["outcome"] = "cancelled"
+				return
+			}
+			row["outcome"] = "network_error"
+			reject(http.StatusGatewayTimeout, "等待上游重试超时")
+			return
+		}
+		if protocol == "responses" && !continuationRecovered && responsesState(body["input"]) {
 			if rejection := inspectResponses(res); rejection != nil {
 				input, changed, err := g.recoverResponseInput(scope, body["input"], *rejection)
 				if err != nil {
