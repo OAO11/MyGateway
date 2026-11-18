@@ -185,7 +185,7 @@ body[data-page='overview'] .workspace > footer { display: none; }
 
 .overview-dashboard .client-card[data-client-card='claude'] { box-shadow: inset 2px 0 0 #ffcf996e, 0 7px 21px #5274ce07; }
 .overview-dashboard .client-card[data-client-card='opencode'] { box-shadow: inset 2px 0 0 #b89bff8c, 0 7px 21px #5274ce07; }
-.overview-dashboard .client-top { min-height: 68px; padding: 14px 16px 9px; gap: 11px; flex-wrap: nowrap; }
+.overview-dashboard .client-top { min-height: 64px; padding: 12px 16px 8px; gap: 11px; flex-wrap: nowrap; }
 .overview-dashboard .client-logo { flex: 0 0 40px; width: 40px; height: 40px; border-radius: 12px; background: #ffffffb3; box-shadow: 0 3px 8px #7184ba05; }
 .overview-dashboard .client-logo.claude { background: #fff7eecc; }
 .overview-dashboard .client-logo .cli-icon { width: 27px; height: 27px; }
@@ -196,31 +196,42 @@ body[data-page='overview'] .workspace > footer { display: none; }
 .overview-dashboard .client-top .badge.warn { background: #fff2d8; color: #b78c43; }
 .overview-dashboard .client-top .badge.ready { background: #e0f7ed; color: #249b7c; }
 
-.overview-dashboard .client-update-compact { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; margin: 0; padding: 0 16px 7px; border: 0; border-radius: 0; background: transparent; }
-.overview-dashboard .client-update-compact.available { color: #3569ff; background: transparent; }
-.overview-dashboard .client-update-compact.failed { background: transparent; }
+.overview-dashboard .client-update-compact { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 6px; min-height: 24px; margin: 0 16px 3px; padding: 3px 7px; border: 0; border-radius: 7px; background: #f0f4f880; }
+.overview-dashboard .client-update-compact.current { background: #eaf7f1b3; }
+.overview-dashboard .client-update-compact.available { background: #eaf1ffb3; }
+.overview-dashboard .client-update-compact.failed { background: #fff0f2b3; }
 .overview-dashboard .client-update-compact .client-update-message { display: flex; flex: 1 1 auto; align-items: center; flex-wrap: wrap; gap: 3px 7px; width: auto; min-width: 0; color: #7b89b1; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+.overview-dashboard .client-update-compact .client-update-message > span:first-child { display: flex; align-items: center; gap: 5px; }
+.overview-dashboard .client-update-compact .client-update-message > span:first-child::before { content: ''; flex: 0 0 5px; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.overview-dashboard .client-update.current .client-update-message { color: #548374; }
+.overview-dashboard .client-update.current .client-update-message > span:first-child::before { background: #35b58d; }
 .overview-dashboard .client-update.available .client-update-message { color: #3768ff; }
 .overview-dashboard .client-update.failed .client-update-message { color: #b65d73; }
 .overview-dashboard .client-update-compact .client-update-actions { display: flex; flex: 0 0 auto; align-items: center; flex-wrap: wrap; gap: 8px; }
+.overview-dashboard .client-update-compact .client-update-actions:empty { display: none; }
 .overview-dashboard .client-update .button { min-height: 29px; padding: 4px 11px; font-size: 11px; border-radius: 9px; }
 .overview-dashboard .client-update .text-button { font-size: 11px; }
 .overview-dashboard .client-update-error { max-width: 100%; white-space: normal; }
 
-.overview-dashboard .client-body { margin: 0; padding: 0 16px 13px; }
+.overview-dashboard .client-body { margin: 0; padding: 0 16px 10px; }
 .overview-dashboard .client-detail { display: flex; justify-content: space-between; gap: 10px; margin: 9px 0 0; font-size: 11px; line-height: 1.6; }
 .overview-dashboard .client-detail dt, .overview-dashboard .client-detail dd { display: flex; align-items: center; gap: 5px; min-width: 0; margin: 0; }
 .overview-dashboard .client-detail dt { color: #8a97b7; }
 .overview-dashboard .client-detail dd { color: #63739a; text-align: right; }
 .overview-dashboard .client-detail i svg { width: 12px; height: 12px; color: #96a4c6; }
 .overview-dashboard .client-detail dd i svg { width: 10px; height: 10px; }
+.overview-dashboard .client-route-chevron { width: 5px; height: 5px; margin: -3px 2px 0 3px; border-right: 1px solid #96a4c6; border-bottom: 1px solid #96a4c6; transform: rotate(45deg); }
 .overview-dashboard .client-model-detail { display: block; margin-top: 9px; }
-.overview-dashboard .client-model-detail dt { margin-bottom: 4px; }
-.overview-dashboard .client-model-detail dd { display: grid; gap: 3px; text-align: left; }
-.overview-dashboard .client-provider-models { min-width: 0; color: #63739a; overflow-wrap: anywhere; text-align: left; }
-.overview-dashboard .client-provider-models strong { color: #526487; font-weight: 600; }
+.overview-dashboard .client-model-detail dt { margin-bottom: 3px; }
+.overview-dashboard .client-model-detail dd { display: grid; gap: 2px; text-align: left; }
+.overview-dashboard .client-provider-models { display: flex; align-items: baseline; gap: 6px; min-width: 0; color: #526487; font-size: 12px; line-height: 18px; overflow-wrap: anywhere; text-align: left; }
+.overview-dashboard .client-provider-name { flex: 0 1 auto; max-width: 42%; padding: 0 5px; border-radius: 5px; background: #e1f4fb; color: #327e99; font-size: 11px; font-weight: 500; }
+.overview-dashboard .client-provider-name[data-provider-tone='1'] { background: #e3f6ed; color: #397f65; }
+.overview-dashboard .client-provider-name[data-provider-tone='2'] { background: #eeebfc; color: #73609b; }
+.overview-dashboard .client-provider-name[data-provider-tone='3'] { background: #fcf1d8; color: #96743a; }
+.overview-dashboard .client-provider-model-names { flex: 1; min-width: 0; }
 .overview-dashboard .client-model-empty { color: #8a97b7; }
-.overview-dashboard .client-card-bottom { margin-top: auto; min-height: 55px; padding: 13px 16px; background: #f9faff4d; border-top: 1px solid #e9edfa85; }
+.overview-dashboard .client-card-bottom { margin-top: auto; min-height: 46px; padding: 10px 16px; background: transparent; border-top: 1px solid #e9edfa50; }
 .overview-dashboard .client-card-bottom code { padding: 4px 9px; background: #eaf0fc91; border-radius: 7px; color: #8698bf; font: 11px 'Segoe UI', sans-serif; }
 .overview-dashboard .client-card-bottom .text-button { font-size: 12px; }
 
@@ -262,7 +273,7 @@ body[data-page='overview'] .overview-empty p { margin: 0 0 16px; font-size: 12px
  .overview-dashboard .client-logo { flex-basis: 34px; width: 34px; height: 36px; }
  .overview-dashboard .client-name { font-size: 14px; }
  .overview-dashboard .client-top .badge { font-size: 10px; padding: 4px 7px; }
-  .overview-dashboard .client-update-compact { padding-inline: 13px; }
+ .overview-dashboard .client-update-compact { margin-inline: 13px; }
  .overview-dashboard .client-body, .overview-dashboard .client-card-bottom { padding-inline: 13px; }
 }
 

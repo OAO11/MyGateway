@@ -33,8 +33,8 @@ test('workbench client cards list configured models grouped by provider',()=>{
  ];
  state.clients.codex={mode:'aggregate',providerIds:['one','two'],modelIds:['one/a1','one/a2','two/b1']};
  const html=overview(state);
- assert.match(html,/供应商A：<\/strong><span>模型1、模型2<\/span>/);
- assert.match(html,/供应商B：<\/strong><span>模型3<\/span>/);
+ assert.match(html,/供应商A:<\/span><span class="client-provider-model-names">模型1, 模型2<\/span>/);
+ assert.match(html,/供应商B:<\/span><span class="client-provider-model-names">模型3<\/span>/);
  assert.doesNotMatch(html,/3 个模型/);
 });
 

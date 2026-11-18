@@ -26,6 +26,7 @@ export function createOverviewView({getState, esc, icon, clientLogo, syncBadge})
   const version = detected?.version || (detected?.installed === false ? '尚未安装' : '正在检测…');
   const mode = client === 'opencode' ? '独立供应商' : config.mode === 'aggregate' ? '聚合模式' : '直连模式';
   const update = clientUpdateView(client, state, esc, {compact: true}),locked=clientUpdating(state,client);
+  const providerTones = new Map(state.providers.map((provider, index) => [provider.id, index % 4]));
   const modelsByProvider = new Map();
   for (const route of routes) {
    let entry = modelsByProvider.get(route.provider.id);
@@ -37,13 +38,13 @@ export function createOverviewView({getState, esc, icon, clientLogo, syncBadge})
    entry.models.add(route.model.routeKey?.label ? `${name} (${route.model.routeKey.label})` : name);
   }
   const modelList = [...modelsByProvider.values()].map(({provider, models}) =>
-   `<div class="client-provider-models"><strong>${esc(provider.name)}：</strong><span>${[...models].map(esc).join('、')}</span></div>`
+   `<div class="client-provider-models"><span class="client-provider-name" data-provider-tone="${providerTones.get(provider.id) ?? 0}">${esc(provider.name)}:</span><span class="client-provider-model-names">${[...models].map(esc).join(', ')}</span></div>`
   ).join('');
   return `<article class="client-card" data-client-card="${client}" aria-label="${CLIENT_LABELS[client]}">
    <div class="client-top">${clientLogo(client)}<div class="client-name">${CLIENT_LABELS[client]}${clientUpdateProgress(client,state,esc)}<small>${esc(version)}</small></div>${syncBadge(client)}</div>
    ${update || (locked?'':`<div class="client-update client-update-missing client-update-compact"><div class="client-update-message"><span>${detected?.installed === false ? '安装客户端，开始使用你的模型' : '正在检测本机客户端…'}</span></div><div class="client-update-actions"><button type="button" class="text-button" data-action="page" data-page="clients">${detected?.installed === false ? '前往安装' : '管理客户端'} ${icon('arrow')}</button></div></div>`)}
    <dl class="client-body">
-    <div class="client-detail"><dt>${icon('grid')}路由模式</dt><dd>${mode}${icon('arrow')}</dd></div>
+    <div class="client-detail"><dt>${icon('grid')}路由模式</dt><dd>${mode}<span class="client-route-chevron" aria-hidden="true"></span></dd></div>
     <div class="client-detail client-model-detail"><dt>${icon('layers')}可用模型</dt><dd class="client-model-list" aria-label="${esc(CLIENT_LABELS[client])}已配置的供应商和模型">${modelList || '<span class="client-model-empty">尚未选择</span>'}</dd></div>
    </dl>
    <div class="client-card-bottom"><code>/${client === 'opencode' ? 'models' : 'model'}</code><button type="button" class="text-button" data-action="page" data-page="clients" ${locked?'disabled':''}>配置接入 ${icon('arrow')}</button></div>
