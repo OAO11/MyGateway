@@ -7,6 +7,7 @@ import {
   Plug,
   SlidersHorizontal,
   Server,
+  Terminal,
   type LucideIcon,
 } from 'lucide-react';
 import { Button } from '../components/ui/button';
@@ -22,6 +23,7 @@ const menuIcons: Record<string, LucideIcon> = {
   'global-logs': History,
   usage: BarChart3,
   settings: SlidersHorizontal,
+  statusline: Terminal,
 };
 
 export function Navigation({

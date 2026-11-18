@@ -6,6 +6,7 @@ import { ProvidersPage } from '../features/providers/page';
 import { ScriptsPage } from '../features/scripts/page';
 import { SessionsPage } from '../features/sessions/page';
 import { SettingsPage } from '../features/settings/page';
+import { StatuslinePage } from '../features/settings/statusline/page';
 import { UsagePage } from '../features/usage/page';
 import { WorkbenchPage } from '../features/workbench/page';
 
@@ -19,4 +20,5 @@ export const modulePages: Record<string, ComponentType<{ markup: string }>> = {
   'global-logs': LogsPage,
   usage: UsagePage,
   settings: SettingsPage,
+  statusline: StatuslinePage,
 };

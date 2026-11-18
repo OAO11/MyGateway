@@ -97,7 +97,7 @@ type State struct {
 	MenuOrder     []string          `json:"menuOrder"`
 }
 
-var DefaultMenu = []string{"overview", "providers", "models", "clients", "sessions", "scripts", "global-logs", "usage", "settings"}
+var DefaultMenu = []string{"overview", "providers", "models", "clients", "statusline", "global-logs", "sessions", "scripts", "usage", "settings"}
 
 func ID(prefix string) string {
 	b := make([]byte, 16)

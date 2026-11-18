@@ -1,4 +1,4 @@
-export const MENU_ITEMS=[{id:'overview',label:'工作台'},{id:'providers',label:'供应商'},{id:'models',label:'模型广场'},{id:'clients',label:'客户端'},{id:'global-logs',label:'全局日志'},{id:'sessions',label:'会话记录'},{id:'scripts',label:'自定义脚本'},{id:'usage',label:'用量统计'},{id:'settings',label:'设置与备份'}];
+export const MENU_ITEMS=[{id:'overview',label:'工作台'},{id:'providers',label:'供应商'},{id:'models',label:'模型广场'},{id:'clients',label:'客户端'},{id:'statusline',label:'客户端状态栏'},{id:'global-logs',label:'全局日志'},{id:'sessions',label:'会话记录'},{id:'scripts',label:'自定义脚本'},{id:'usage',label:'用量统计'},{id:'settings',label:'设置与备份'}];
 export const DEFAULT_MENU_ORDER=MENU_ITEMS.map(item=>item.id);
 export function normalizeMenuOrder(value = undefined){return[...new Set([...(Array.isArray(value)?value:[]).filter(id=>DEFAULT_MENU_ORDER.includes(id)),...DEFAULT_MENU_ORDER])];}
 export function validateMenuOrder(value){if(!Array.isArray(value)||value.length!==DEFAULT_MENU_ORDER.length||new Set(value).size!==value.length||value.some(id=>!DEFAULT_MENU_ORDER.includes(id)))throw new Error('菜单顺序无效，请重新排序');return[...value];}

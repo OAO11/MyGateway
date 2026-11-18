@@ -78,7 +78,7 @@ function hydrateIcons(){queryAll('[data-icon]').forEach(e=>e.innerHTML=svg(e.dat
 const $=query;const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let renderedViewKey='',renderedPage='',sessionsStatusKey='';
 let state:AppSnapshot;let page='overview',draft=null,search='',toastTimer,clientSetupTarget=null;const names=CLIENT_LABELS;
-const pageNames={sessions:'会话记录',overview:'工作台',providers:'供应商',models:'模型广场',clients:'客户端',scripts:'自定义脚本',usage:'用量统计','global-logs':'全局日志',settings:'设置与备份'};
+const pageNames={sessions:'会话记录',overview:'工作台',providers:'供应商',models:'模型广场',clients:'客户端',statusline:'客户端状态栏',scripts:'自定义脚本',usage:'用量统计','global-logs':'全局日志',settings:'设置与备份'};
 function api<K extends GatewayMethod>(method:K,payload?:unknown):Promise<MethodResult<K>> {return window.gateway.invoke(method,payload);}
 function toast(text,error=false){const e=$('#toast');e.textContent=text;e.className='show'+(error?' error':'');clearTimeout(toastTimer);toastTimer=setTimeout(()=>e.className='',error?6500:4000);}
 async function action(fn){try{return await fn();}catch(e){toast(e.message,true);}}
@@ -139,7 +139,7 @@ function renderNow({capture=true}={}){
  $('#runtime').innerHTML=`<span class="dot"></span>${state.runtime.running?'本地网关运行中':'网关已停止'}`;
  const notices=(state.runtime.lastError?`<div class="error-banner">${esc(state.runtime.lastError)}</div>`:'')+(['conflict','cleanup-pending'].includes(state.runtime.storage?.migration?.status)?`<div class="notice" role="status">${esc(state.runtime.storage.migration.message)}（详情见设置与备份）</div>`:'');
  // Session alerts share the bounded header; multiple warnings cannot squeeze the list out of the window.
- const markup=page==='sessions'?sessionsView.render(notices):page==='usage'?usageView.render(state.runtime.usage,notices):page==='global-logs'?globalLogsView.render(state.runtime.usage,notices):notices+({overview,providers:providersPage,models:()=>modelPlazaView.render(),clients:clientsPage,scripts:()=>scriptsView.render(),settings:settingsPage}[page]());
+ const markup=page==='sessions'?sessionsView.render(notices):page==='usage'?usageView.render(state.runtime.usage,notices):page==='global-logs'?globalLogsView.render(state.runtime.usage,notices):notices+({overview,providers:providersPage,models:()=>modelPlazaView.render(),clients:clientsPage,statusline:()=>'',scripts:()=>scriptsView.render(),settings:settingsPage}[page]());
  reactModules.update({activePage:page,providerCount:state.providers.length,menuOrder:state.menuOrder,pageMarkup:markup});
  hydrateIcons();settingsView.restoreControls(content,page==='settings');clientRouting.restore();if(page==='providers')providersView.restoreViewport(content);if(page==='sessions')sessionsView.restoreViewport(content);if(page==='usage')usageView.restoreViewport(content);if(page==='global-logs')globalLogsView.restoreViewport(content);if(page==='scripts')scriptsView.restoreViewport(content);if(page==='models')modelPlazaView.restoreViewport(content);
  renderedPage=page;renderedViewKey=backgroundViewKey(state,page);

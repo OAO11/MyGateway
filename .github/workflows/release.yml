@@ -210,6 +210,7 @@ jobs:
           $notes = @(
             '## Changes',
             '',
+            '- Move Claude Code and Codex statusline configuration, preview and save controls into a dedicated Client Statusline navigation page.',
             '- Replace HTTP code filters in Global logs and Usage with Success, Error, Failed and Cancelled result categories.',
             '- Separate upstream/stream errors from connection failures and interrupted responses; cancelled requests have their own filter.',
             '- Use consistent HTTP status badges throughout the app, keeping interrupted HTTP 200 responses visibly marked as errors.',
