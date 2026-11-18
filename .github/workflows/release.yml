@@ -210,9 +210,9 @@ jobs:
           $notes = @(
             '## Changes',
             '',
-            '- Refine workbench client cards with compact rounded update notices and clear status dots.',
-            '- Show providers as soft coloured labels followed by their configured models, keeping provider colours consistent across client cards.',
-            '- Tighten card spacing and preserve readable wrapping for long provider and model names, including update-error and unconfigured states.',
+            '- Restyle workbench providers as softly raised, colour-edged rows and render each configured model as a glossy capsule matching the reference design.',
+            '- Keep wrapped models in a separate column aligned with the first model, including long names and providers with many models.',
+            '- Unify client names, versions, update notices, routing labels and available-model headings with the same capsule styling and keep status colours meaningful.',
             '',
             "Use Settings > Application updates to install v$version, or install the full Setup. Providers, scripts, usage statistics and logs are preserved.",
             'Assets: Windows x64 Setup, program update ZIP, latest.json and SHA256SUMS.txt.'
