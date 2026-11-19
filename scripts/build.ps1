@@ -67,9 +67,6 @@ if ($Setup) {
  $log = Join-Path $buildRoot 'build/cache/setup-build.log'
  & $NsisPath "/DVERSION=$version" '/INPUTCHARSET' 'UTF8' '/V3' 'packaging/windows/installer.nsi' | Tee-Object -FilePath $log
  if ($LASTEXITCODE -ne 0) { throw "NSIS build failed: $LASTEXITCODE" }
- $size = Select-String -LiteralPath $log -Pattern '^Total size:\s+(\d+)\s+/' | Select-Object -Last 1
- $setup = Get-Item -LiteralPath (Join-Path $buildRoot "release/My-Gateway-Setup-$version-win-x64.exe")
- if (-not $size -or [long]$size.Matches[0].Groups[1].Value -ne $setup.Length) { throw 'Setup is incomplete; no update manifest was generated' }
  & (Join-Path $PSScriptRoot 'build-update.ps1') -Version $version
 }
 Write-Output "Built: $buildRoot\build\bin\MyGateway.exe"

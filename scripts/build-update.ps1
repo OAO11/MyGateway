@@ -5,6 +5,10 @@ $runtime = Get-Content -LiteralPath (Join-Path $root 'internal/updatepack/runtim
 $exe = Join-Path $root 'build/bin/MyGateway.exe'
 $release = Join-Path $root 'release'
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid update version' }
+$compileLog = Join-Path $root 'build/cache/setup-build.log'
+$size = Select-String -LiteralPath $compileLog -Pattern '^Total size:\s+(\d+)\s+/' | Select-Object -Last 1
+$installerFile = Get-Item -LiteralPath (Join-Path $release "My-Gateway-Setup-$Version-win-x64.exe")
+if (-not $size -or [long]$size.Matches[0].Groups[1].Value -ne $installerFile.Length -or $installerFile.VersionInfo.FileVersion -ne "$Version.0") { throw 'Setup is incomplete or has a different version; no update manifest was generated' }
 if ((Get-FileHash -LiteralPath (Join-Path $root 'build/bin/runtime/node.exe') -Algorithm SHA256).Hash -ne $runtime.node_sha256) { throw 'Update runtime contract differs from bundled Node.js' }
 if ((Get-Item -LiteralPath (Join-Path $root 'build/bin/runtime/webview2/msedgewebview2.exe')).VersionInfo.FileVersion -ne $runtime.webview2_version) { throw 'Update runtime contract differs from bundled WebView2' }
 $stage = Join-Path $root ('build/cache/update-payload-' + [guid]::NewGuid().ToString('N'))
