@@ -289,33 +289,78 @@ type Codec interface {
 	Decrypt(string) (string, error)
 }
 type Store struct {
-	mu    sync.RWMutex
-	state State
-	Dir   string
-	codec Codec
-	db    *sql.DB
+	mu          sync.RWMutex
+	state       State
+	publicCache M
+	Dir         string
+	codec       Codec
+	db          *sql.DB
 }
 
 func (s *Store) Snapshot() State { s.mu.RLock(); defer s.mu.RUnlock(); return copyOf(s.state) }
 func (s *Store) Public() M {
 	s.mu.RLock()
-	publicState := copyOf(s.state)
+	cached := s.publicCache
+	s.mu.RUnlock()
+	if cached == nil {
+		s.mu.Lock()
+		if s.publicCache == nil {
+			s.publicCache = publicSnapshot(s.state)
+		}
+		cached = s.publicCache
+		s.mu.Unlock()
+	}
+	return clonePublicValue(cached).(M)
+}
+
+// Published state is immutable: Update persists a detached replacement. Only
+// the read-only proxy path may borrow it; other consumers keep using Snapshot.
+func (s *Store) routingSnapshot() State {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.state
+}
+
+// The public cache contains only decoded JSON data; callers can edit their copy.
+func clonePublicValue(value any) any {
+	switch v := value.(type) {
+	case M:
+		out := make(M, len(v))
+		for k, item := range v {
+			out[k] = clonePublicValue(item)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = clonePublicValue(item)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+func publicSnapshot(state State) M {
+	publicState := state
+	publicState.GatewayToken, publicState.AppUpdates.TokenCipher = "", ""
+	publicState.Providers = slices.Clone(state.Providers)
 	for i := range publicState.Providers {
 		publicState.Providers[i].KeyRefs = providerKeyRefs(publicState.Providers[i])
+		publicState.Providers[i].Secret, publicState.Providers[i].KeyCiphers = "", nil
 	}
 	m := mapOf(publicState)
-	s.mu.RUnlock()
 	delete(m, "gatewayToken")
 	updates := object(m["appUpdates"])
-	updates["hasToken"] = str(updates["tokenCipher"]) != ""
+	updates["hasToken"] = state.AppUpdates.TokenCipher != ""
 	delete(updates, "tokenCipher")
 	if object(m["network"])["mode"] == "" {
 		object(m["network"])["mode"] = "system"
 	}
-	for _, raw := range m["providers"].([]any) {
+	for i, raw := range arrayOf(m["providers"]) {
 		p := object(raw)
-		count := len(arrayOf(p["keyCiphers"]))
-		if str(p["secret"]) != "" {
+		count := len(state.Providers[i].KeyCiphers)
+		if state.Providers[i].Secret != "" {
 			count++
 		}
 		p["hasKey"] = count > 0
@@ -336,6 +381,7 @@ func (s *Store) Update(fn func(*State) error) error {
 		return e
 	}
 	s.state = next
+	s.publicCache = nil
 	return nil
 }
 
@@ -461,8 +507,9 @@ func Routes(state State, client, pid string) []Route {
 		} else if c.ActiveProviderID != p.ID {
 			continue
 		}
+		keys := routeKeys(p)
 		for _, m := range p.Models {
-			for ki, k := range routeKeys(p) {
+			for ki, k := range keys {
 				id := keyRouteID(p, m, k)
 				if m.Listed && slices.Contains(p.Protocols, ClientProtocol(client, p, m)) && slices.Contains(c.ModelIDs, id) {
 					out = append(out, Route{ID: id, Label: m.DisplayName + " [" + keyRouteLabel(p, k) + "]", Provider: p, Model: m, KeyID: k.ID, KeyIndex: ki})
@@ -473,14 +520,26 @@ func Routes(state State, client, pid string) []Route {
 	return out
 }
 func ResolveRoute(state State, client, id, protocol, pid string) (Route, error) {
+	var match Route
+	found := false
 	for _, r := range clientModelRoutes(state, client, pid) {
-		context, _, _ := ModelLimits(r.Model)
-		if r.ID == id || client == "claude" && strings.EqualFold(r.ID+"[1m]", id) && context >= 1000000 {
-			if protocol != ClientProtocol(client, r.Provider, r.Model) {
-				return Route{}, errors.New("模型未启用所需的原生请求协议")
-			}
-			return r, nil
+		matches := r.ID == id
+		if !matches && client == "claude" && strings.EqualFold(r.ID+"[1m]", id) {
+			context, _, _ := ModelLimits(r.Model)
+			matches = context >= 1000000
 		}
+		if matches {
+			if found {
+				return Route{}, errors.New("模型路由不唯一，请修正供应商配置")
+			}
+			match, found = r, true
+		}
+	}
+	if found {
+		if protocol != ClientProtocol(client, match.Provider, match.Model) {
+			return Route{}, errors.New("模型未启用所需的原生请求协议")
+		}
+		return match, nil
 	}
 	return Route{}, errors.New("模型或供应商不可用，请重新选择；不会自动切换供应商")
 }

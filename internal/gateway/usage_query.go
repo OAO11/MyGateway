@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"container/heap"
-	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -44,12 +43,18 @@ func (u *UsageDB) Query(in M) (M, error) {
 	if e != nil {
 		return nil, e
 	}
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	if u.closed {
-		return nil, errors.New("日志数据库已关闭")
+	u.readers.RLock()
+	defer u.readers.RUnlock()
+	view, e := u.readView(q)
+	if e != nil {
+		return nil, e
 	}
-	if q.Snapshot < 0 {
+	defer view.close()
+	return view.query(q)
+}
+
+func (u *usageReadView) query(q usageFilter) (M, error) {
+	if q.Snapshot < 0 || q.Snapshot > u.next {
 		q.Snapshot = u.next
 	}
 	summary := M{}
@@ -58,11 +63,14 @@ func (u *UsageDB) Query(in M) (M, error) {
 	modelRanks := map[string]M{}
 	providerOptions := map[string]M{}
 	modelOptions, statusOptions := map[string]bool{}, map[int]bool{}
-	var firstTime, lastTime, historyFirst int64
-	var historyTotal int64
+	var firstTime, lastTime int64
+	historyTotal, historyFirst, e := u.history()
+	if e != nil {
+		return nil, e
+	}
 	countsProviders, countsModels := map[string]bool{}, map[string]bool{}
 	for _, c := range u.chunks {
-		db, e := u.chunk(c, false)
+		db, e := u.chunk(c)
 		if e != nil {
 			return nil, e
 		}
@@ -177,21 +185,6 @@ func (u *UsageDB) Query(in M) (M, error) {
 		for _, r := range statuses {
 			statusOptions[integer(r["status"])] = true
 		}
-		hw, ha, e := u.chunkWhere(usageFilter{Client: "all", Status: "all", Snapshot: u.next}, c, true)
-		if e != nil {
-			return nil, e
-		}
-		history, e := first(db, "SELECT COUNT(*) AS n,MIN(startedAt) AS first FROM usage_requests"+hw, ha...)
-		if e != nil {
-			return nil, e
-		}
-		historyTotal += int64(num(history["n"]))
-		if num(history["n"]) > 0 {
-			f := int64(num(history["first"]))
-			if historyFirst == 0 || f < historyFirst {
-				historyFirst = f
-			}
-		}
 	}
 	finishUsageAggregate(summary)
 	total := integer(summary["requests"])
@@ -244,7 +237,7 @@ func (u *UsageDB) Query(in M) (M, error) {
 	}
 	chart := map[string]M{}
 	for _, c := range u.chunks {
-		db, e := u.chunk(c, false)
+		db, e := u.chunk(c)
 		if e != nil {
 			return nil, e
 		}
@@ -295,7 +288,7 @@ func (u *UsageDB) Query(in M) (M, error) {
 	if historyFirst > 0 {
 		historyFirstValue = historyFirst
 	}
-	return M{"summary": summary, "rows": rows, "chart": chartRows, "bucket": bucket, "timeZone": time.Local.String(), "counts": M{"requests": summary["requests"], "providers": len(countsProviders), "models": len(countsModels)}, "totalRows": total, "page": q.Page, "pageSize": q.PageSize, "pageCount": pages, "snapshot": q.Snapshot, "options": M{"providers": providers, "models": models, "statuses": statuses}, "topProviders": topUsageRanks(providerRanks, "provider", 5), "topModels": topUsageRanks(modelRanks, "model", 5), "history": M{"total": historyTotal, "first": historyFirstValue, "retention": "all", "storage": "sqlite-chunks", "chunks": len(u.chunks)}, "refreshedAt": Now()}, nil
+	return M{"summary": summary, "rows": rows, "chart": chartRows, "bucket": bucket, "timeZone": time.Local.String(), "counts": M{"requests": summary["requests"], "providers": len(countsProviders), "models": len(countsModels)}, "totalRows": total, "page": q.Page, "pageSize": q.PageSize, "pageCount": pages, "snapshot": q.Snapshot, "options": M{"providers": providers, "models": models, "statuses": statuses}, "topProviders": topUsageRanks(providerRanks, "provider", 5), "topModels": topUsageRanks(modelRanks, "model", 5), "history": M{"total": historyTotal, "first": historyFirstValue, "retention": "all", "storage": "sqlite-chunks", "chunks": len(u.all)}, "refreshedAt": Now()}, nil
 }
 
 func topUsageRanks(groups map[string]M, label string, limit int) []M {
@@ -377,11 +370,11 @@ func (h requestHeap) Less(i, j int) bool {
 func (h requestHeap) Swap(i, j int) { h[i], h[j] = h[j], h[i] }
 func (h *requestHeap) Push(v any)   { *h = append(*h, v.(*requestCursor)) }
 func (h *requestHeap) Pop() any     { old := *h; n := len(old); v := old[n-1]; *h = old[:n-1]; return v }
-func (u *UsageDB) refill(cursor *requestCursor) error {
+func (u *usageReadView) refill(cursor *requestCursor) error {
 	if cursor.done {
 		return nil
 	}
-	db, e := u.chunk(cursor.chunk, false)
+	db, e := u.chunk(cursor.chunk)
 	if e != nil {
 		return e
 	}
@@ -403,7 +396,7 @@ func (u *UsageDB) refill(cursor *requestCursor) error {
 	}
 	return nil
 }
-func (u *UsageDB) requestPage(q usageFilter) ([]M, error) {
+func (u *usageReadView) requestPage(q usageFilter) ([]M, error) {
 	h := &requestHeap{}
 	heap.Init(h)
 	for _, chunk := range u.chunks {

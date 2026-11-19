@@ -458,6 +458,10 @@ type ScriptLogs struct {
 	mu              sync.Mutex
 	failed, dropped int
 	lastError       string
+	batchMu         sync.Mutex
+	pending         []scriptLogEntry
+	timer           *time.Timer
+	closed          bool
 }
 
 func OpenScriptLogs(dir string, codec Codec) (*ScriptLogs, error) {
@@ -480,19 +484,40 @@ func OpenScriptLogs(dir string, codec Codec) (*ScriptLogs, error) {
 		db.Close()
 		return nil, e
 	}
+	if _, e = db.Exec("CREATE INDEX IF NOT EXISTS script_logs_time ON script_logs(time); PRAGMA journal_size_limit=4194304"); e != nil {
+		db.Close()
+		return nil, e
+	}
+	removed, e := pruneScriptLogs(db)
+	if e == nil && removed >= scriptLogRowLimit {
+		_, e = db.Exec("VACUUM")
+	}
+	if e != nil {
+		db.Close()
+		return nil, e
+	}
 	return &ScriptLogs{db: db, codec: codec}, nil
 }
 func (l *ScriptLogs) Record(s Script, p Provider, runID, level, text string, secrets ...string) {
 	text = SanitizeError(text, secrets...)
 	cipher, e := l.codec.Encrypt(text)
-	if e == nil {
-		_, e = l.db.Exec("INSERT INTO script_logs(time,runId,scriptId,scriptName,providerId,provider,level,cipher) VALUES(?,?,?,?,?,?,?,?)", time.Now().UnixMilli(), runID, s.ID, s.Name, p.ID, p.Name, level, cipher)
-	}
 	if e != nil {
-		l.mu.Lock()
-		l.failed++
-		l.lastError = e.Error()
-		l.mu.Unlock()
+		l.recordFailure(1, e)
+		return
+	}
+	l.batchMu.Lock()
+	defer l.batchMu.Unlock()
+	if l.closed {
+		l.recordFailure(1, errors.New("脚本日志数据库已关闭"))
+		return
+	}
+	l.pending = append(l.pending, scriptLogEntry{time.Now().UnixMilli(), runID, s.ID, s.Name, p.ID, p.Name, level, cipher})
+	if level != "info" || len(l.pending) >= scriptLogBatchSize {
+		_ = l.flushLocked()
+		return
+	}
+	if l.timer == nil {
+		l.timer = time.AfterFunc(scriptLogFlushInterval, func() { l.batchMu.Lock(); defer l.batchMu.Unlock(); _ = l.flushLocked() })
 	}
 }
 func (l *ScriptLogs) Status() M {
@@ -510,6 +535,9 @@ func (l *ScriptLogs) Query(input M) (M, error) {
 	}
 	if page < 1 || !validPaginationPageSize(size) {
 		return nil, errors.New("脚本日志分页无效")
+	}
+	if err := l.flush(); err != nil {
+		return nil, err
 	}
 	top, e := first(l.db, "SELECT COALESCE(MAX(seq),0) AS n FROM script_logs")
 	if e != nil {
@@ -559,10 +587,13 @@ func (l *ScriptLogs) Query(input M) (M, error) {
 	return M{"rows": rows, "total": n, "page": page, "pageSize": size, "pages": pages, "snapshot": snapshot}, nil
 }
 func (l *ScriptLogs) Close() error {
-	_, e := l.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
-	closeErr := l.db.Close()
-	if e != nil {
-		return e
+	l.batchMu.Lock()
+	defer l.batchMu.Unlock()
+	if l.closed {
+		return nil
 	}
-	return closeErr
+	l.closed = true
+	flushErr := l.flushLocked()
+	_, e := l.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
+	return errors.Join(flushErr, e, l.db.Close())
 }

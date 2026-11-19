@@ -14,15 +14,16 @@ import (
 )
 
 type Service struct {
-	mu       sync.RWMutex
-	backend  *gateway.Backend
-	app      *application.App
-	window   *application.WebviewWindow
-	dataDir  string
-	testing  bool
-	version  string
-	ready    chan struct{}
-	startErr error
+	mu          sync.RWMutex
+	backend     *gateway.Backend
+	app         *application.App
+	window      *application.WebviewWindow
+	dataDir     string
+	testing     bool
+	version     string
+	ready       chan struct{}
+	updateReady sync.Once
+	startErr    error
 }
 
 func NewService(dataDir string, testing bool, version ...string) *Service {
@@ -164,7 +165,11 @@ func (s *Service) Invoke(ctx context.Context, method string, payload any) (any, 
 	if e != nil {
 		return nil, e
 	}
-	return b.Invoke(ctx, method, payload)
+	result, err := b.Invoke(ctx, method, payload)
+	if method == "snapshot" && err == nil {
+		s.updateReady.Do(func() { signalUpdateReady(os.Args[1:]) })
+	}
+	return result, err
 }
 func (s *Service) PromptState() gateway.M {
 	s.mu.RLock()

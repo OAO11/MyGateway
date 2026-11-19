@@ -3,12 +3,12 @@ package gateway
 import (
 	"context"
 	"errors"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -45,11 +45,13 @@ func retryableUpstreamError(err error) bool {
 	if errors.As(err, &urlError) {
 		return retryableUpstreamError(urlError.Err)
 	}
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-		return true
+	// Reads, writes and EOF may occur after the upstream accepted the POST.
+	var op *net.OpError
+	if errors.As(err, &op) {
+		return op.Op == "dial" && (op.Timeout() || errors.Is(op.Err, syscall.ECONNREFUSED))
 	}
-	var networkError net.Error
-	return errors.As(err, &networkError) && (networkError.Timeout() || networkError.Temporary())
+	var dns *net.DNSError
+	return errors.As(err, &dns) && dns.IsTimeout
 }
 
 func upstreamRetryDelay(response *http.Response, retry int, now time.Time) time.Duration {

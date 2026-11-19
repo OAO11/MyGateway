@@ -24,10 +24,11 @@ const chunkSchema = `CREATE TABLE IF NOT EXISTS usage_requests(seq INTEGER PRIMA
 var usageChunkName = regexp.MustCompile(`^requests-(\d{6})-(\d{4})\.sqlite$`)
 
 type usageChunk struct {
-	Name, Month         string
-	Rows, Bytes, MaxSeq int64
+	Name, Month                  string
+	Rows, Bytes, MaxSeq, FirstAt int64
 }
 type UsageDB struct {
+	readers           sync.RWMutex // Delete and Close must not invalidate a live read view.
 	mu                sync.Mutex
 	db                *sql.DB // Small durable sequence and deletion journal, never request payloads.
 	dir               string
@@ -112,11 +113,12 @@ func OpenUsage(root string) (result *UsageDB, err error) {
 		if e != nil {
 			return nil, e
 		}
-		r, e := first(chunk, "SELECT COUNT(*) AS n,COALESCE(MAX(seq),0) AS seq FROM usage_requests")
+		r, e := first(chunk, "SELECT COUNT(*) AS n,MIN(startedAt) AS first,COALESCE(MAX(seq),0) AS seq FROM usage_requests")
 		if e != nil {
 			return nil, e
 		}
 		c.Rows = int64(num(r["n"]))
+		c.FirstAt = int64(num(r["first"]))
 		c.MaxSeq = int64(num(r["seq"]))
 		u.next = max(u.next, c.MaxSeq)
 		if e = u.measure(c, chunk); e != nil {
@@ -346,6 +348,10 @@ func (u *UsageDB) Record(input M) (err error) {
 		return e
 	}
 	c.Rows++
+	at := int64(num(row["startedAt"]))
+	if c.FirstAt == 0 || at < c.FirstAt {
+		c.FirstAt = at
+	}
 	c.MaxSeq = u.next
 	if e = u.measure(c, db); e != nil {
 		return e
@@ -364,6 +370,8 @@ func (u *UsageDB) Status() M {
 	return M{"totalRequests": retained, "error": last, "failedWrites": u.failed.Load(), "savedThisRun": u.saved.Load(), "pending": 0, "storage": "sqlite-chunks", "chunks": len(u.chunks), "chunkMaxBytes": u.maxBytes, "chunkMaxRows": u.maxRows}
 }
 func (u *UsageDB) Close() error {
+	u.readers.Lock()
+	defer u.readers.Unlock()
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if u.closed {
@@ -420,12 +428,13 @@ func (u *UsageDB) cleanupDeletions() error {
 		if e != nil {
 			return e
 		}
-		result, e := db.Exec("DELETE FROM usage_requests WHERE id IN ("+strings.TrimRight(strings.Repeat("?,", len(ids)), ",")+")", ids...)
+		_, e = db.Exec("DELETE FROM usage_requests WHERE id IN ("+strings.TrimRight(strings.Repeat("?,", len(ids)), ",")+")", ids...)
 		if e != nil {
 			return e
 		}
-		n, _ := result.RowsAffected()
-		c.Rows -= n
+		if e = db.QueryRow("SELECT COUNT(*),COALESCE(MIN(startedAt),0) FROM usage_requests").Scan(&c.Rows, &c.FirstAt); e != nil {
+			return e
+		}
 		if _, e = db.Exec("PRAGMA incremental_vacuum(256);PRAGMA wal_checkpoint(TRUNCATE)"); e != nil {
 			return e
 		}
@@ -436,6 +445,8 @@ func (u *UsageDB) cleanupDeletions() error {
 	return nil
 }
 func (u *UsageDB) Delete(ids []string, execute bool) (M, error) {
+	u.readers.Lock()
+	defer u.readers.Unlock()
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if u.closed {

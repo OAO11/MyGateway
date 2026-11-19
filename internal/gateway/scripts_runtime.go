@@ -19,8 +19,36 @@ import (
 
 // Each grant carries the selected key without changing the shared script instance.
 type selectedKeyCipherContext struct{}
+type scriptBudgetContext struct{}
+type scriptAttemptBudget struct {
+	mu          sync.Mutex
+	limit, used int
+}
+
+func (b *scriptAttemptBudget) configure(limit int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.limit == 0 || limit < b.limit {
+		b.limit = limit
+	}
+}
+func (b *scriptAttemptBudget) available() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.limit == 0 || b.used < b.limit
+}
+func (b *scriptAttemptBudget) take() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.used >= b.limit {
+		return false
+	}
+	b.used++
+	return true
+}
 
 type scriptGrant struct {
+	budget                *scriptAttemptBudget
 	cipher                string
 	endpoint, query       string
 	clientHeaders         http.Header
@@ -495,13 +523,18 @@ func (r *ScriptRuntime) Target(ctx context.Context, p Provider, endpoint, query 
 	if endpoint == "responses" {
 		attempts = script.MaxRetries + 1
 	}
+	budget, _ := ctx.Value(scriptBudgetContext{}).(*scriptAttemptBudget)
+	if budget == nil {
+		budget = &scriptAttemptBudget{}
+	}
+	budget.configure(attempts)
 	clientHeaders := http.Header{}
 	forwardClientHeaders(clientHeaders, incoming)
 	cipher, _ := ctx.Value(selectedKeyCipherContext{}).(string)
 	if cipher == "" {
 		cipher = p.Secret
 	}
-	grant := &scriptGrant{cipher: cipher, clientHeaders: clientHeaders, endpoint: endpoint, query: query, maxAttempts: attempts, ctx: grantCtx, cancel: cancel}
+	grant := &scriptGrant{budget: budget, cipher: cipher, clientHeaders: clientHeaders, endpoint: endpoint, query: query, maxAttempts: attempts, ctx: grantCtx, cancel: cancel}
 	var once sync.Once
 	release := func() {
 		once.Do(func() {
@@ -536,7 +569,7 @@ func (r *ScriptRuntime) bridge(i *scriptInstance, w http.ResponseWriter, req *ht
 	}
 	i.grantMu.Lock()
 	grant := i.grants[ticket]
-	if req.Header.Get("Origin") != "" || req.Method != "POST" || grant == nil || req.URL.Path != "/v1/"+grant.endpoint || grant.attempts >= grant.maxAttempts {
+	if req.Header.Get("Origin") != "" || req.Method != "POST" || grant == nil || req.URL.Path != "/v1/"+grant.endpoint || grant.attempts >= grant.maxAttempts || grant.budget == nil || !grant.budget.take() {
 		i.grantMu.Unlock()
 		failHTTP(w, 403, "脚本请求票据无效或已耗尽")
 		return

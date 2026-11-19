@@ -287,7 +287,7 @@ func TestScriptBridgeRetainsOriginalClientIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	grant := &scriptGrant{endpoint: "responses", maxAttempts: 1, ctx: context.Background(), clientHeaders: http.Header{"User-Agent": []string{"codex_cli_rs/fixture"}, "Originator": []string{"codex_cli_rs"}}}
+	grant := &scriptGrant{budget: &scriptAttemptBudget{limit: 1}, endpoint: "responses", maxAttempts: 1, ctx: context.Background(), clientHeaders: http.Header{"User-Agent": []string{"codex_cli_rs/fixture"}, "Originator": []string{"codex_cli_rs"}}}
 	instance := &scriptInstance{provider: Provider{BaseURL: upstream.URL, Secret: key}, grants: map[string]*scriptGrant{"ticket": grant}}
 	req := httptest.NewRequest("POST", "/v1/responses", strings.NewReader(`{}`))
 	req.Header.Set("Authorization", "Bearer ticket")

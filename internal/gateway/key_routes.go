@@ -49,6 +49,21 @@ func keyRouteLabel(p Provider, k KeyRef) string {
 	}
 	return p.Name + "-" + k.Label
 }
+
+func validateKeyRoutes(p Provider) error {
+	keys := routeKeys(p)
+	seen := make(map[string]bool, len(keys)*len(p.Models))
+	for _, m := range p.Models {
+		for _, k := range keys {
+			id := keyRouteID(p, m, k)
+			if seen[id] {
+				return fmt.Errorf("模型路由 ID 冲突：%s；请修改模型 ID", id)
+			}
+			seen[id] = true
+		}
+	}
+	return nil
+}
 func validateKeyLabels(keys []providerKey) error {
 	seen := map[string]bool{}
 	for _, k := range keys {

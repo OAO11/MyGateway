@@ -32,6 +32,8 @@ function Invoke-GatewayUpdate {
  $incoming = $null
  $phase = 'preparing'
  $lease = $null
+ $appReady = $null
+ $newApp = $null
  function Write-UpdateLog([string]$Message) {
   Add-Content -LiteralPath $logPath -Value ((Get-Date -Format o) + ' ' + $Message) -Encoding UTF8
  }
@@ -93,9 +95,17 @@ function Invoke-GatewayUpdate {
    if ($setup.ExitCode -ne 0) { throw ('Setup failed with exit code ' + $setup.ExitCode) }
   }
   $phase = 'restarting'
-  Write-UpdateLog 'Update succeeded; reopening the application.'
+  $nonce = [guid]::NewGuid().ToString('N')
+  $appReady = [Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::ManualReset,('Local\MyGateway.UpdateReady.' + $nonce))
+  Write-UpdateLog 'Waiting for the updated application and its first frontend snapshot.'
+  $newApp = Start-Process -FilePath $executable -ArgumentList ('--update-ready=' + $nonce) -WorkingDirectory $InstallDir -WindowStyle Normal -PassThru
+  $deadline = [DateTime]::UtcNow.AddSeconds(90)
+  while (-not $appReady.WaitOne(150)) {
+   if ($newApp.HasExited) { throw ('Updated application exited before readiness: ' + $newApp.ExitCode) }
+   if ([DateTime]::UtcNow -ge $deadline) { throw 'Updated application did not acknowledge readiness within 90 seconds' }
+  }
+  if ($newApp.HasExited) { throw 'Updated application exited during startup' }
   Save-UpdateResult 'success' ''
-  Start-Process -FilePath $executable -WorkingDirectory $InstallDir -WindowStyle Normal | Out-Null
   if ($PayloadDir) {
    # Registration is cosmetic; failure here must not roll back a running new app.
    try {
@@ -107,6 +117,10 @@ function Invoke-GatewayUpdate {
   }
  } catch {
   $message = $phase + ': ' + $_.Exception.Message
+  if ($newApp -and -not $newApp.HasExited) {
+   try { $newApp.Kill(); if (-not $newApp.WaitForExit(10000)) { throw 'Timed out stopping the failed update' } }
+   catch { $message += '; stop failed: ' + $_.Exception.Message }
+  }
   if ($replaced) {
    try {
     Assert-UpdatePath $backup
@@ -123,6 +137,8 @@ function Invoke-GatewayUpdate {
   }
   throw $message
  } finally {
+  if ($newApp) { $newApp.Dispose() }
+  if ($appReady) { $appReady.Dispose() }
   if ($incoming -and (Test-Path -LiteralPath $incoming)) {
    try { Assert-UpdatePath $incoming; Remove-Item -LiteralPath $incoming -Force } catch { }
   }

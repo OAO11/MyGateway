@@ -25,7 +25,7 @@ func TestProgramUpdateAcceptance(t *testing.T) {
 	if archive == "" || bin == "" {
 		t.Skip("requires cloud-built application and update package")
 	}
-	for _, mode := range []string{"success", "restart-failure", "replace-failure"} {
+	for _, mode := range []string{"success", "restart-failure", "early-exit", "replace-failure"} {
 		t.Run(mode, func(t *testing.T) {
 			root := filepath.Join(t.TempDir(), "安装 O'Brien & gateway")
 			install := filepath.Join(root, "app")
@@ -150,15 +150,23 @@ $lock.Dispose()
 			}
 			wrapper := fmt.Sprintf(`
 $script:failRestart=%s
+$script:earlyExit='%s' -eq 'early-exit'
 function Start-Process {
  param($FilePath,$ArgumentList,$WorkingDirectory,$WindowStyle,[switch]$PassThru)
  if ($FilePath -eq %s) {
   if ($script:failRestart) { $script:failRestart=$false; throw 'Injected restart failure' }
   $app=Microsoft.PowerShell.Management\Start-Process -FilePath $FilePath -ArgumentList '--version' -WorkingDirectory $WorkingDirectory -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput %s
   if ($app.ExitCode -ne 0) { throw 'Updated application failed --version' }
+  if ($PassThru) {
+   if ($script:earlyExit) { return $app }
+   if ($ArgumentList -notmatch '^--update-ready=([0-9a-f]{32})$') { throw 'Missing readiness event' }
+   $event=[Threading.EventWaitHandle]::OpenExisting(('Local\MyGateway.UpdateReady.'+$Matches[1]))
+   try { $null=$event.Set() } finally { $event.Dispose() }
+   return [Diagnostics.Process]::GetCurrentProcess()
+  }
  } else { Microsoft.PowerShell.Management\Start-Process @PSBoundParameters }
 }
-`, fail, quote(exe), quote(output))
+`, fail, mode, quote(exe), quote(output))
 			originalRunner := updateRunner
 			updateRunner = wrapper + strings.TrimPrefix(updateRunner, "\ufeff")
 			defer func() { updateRunner = originalRunner }()

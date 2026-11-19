@@ -210,9 +210,10 @@ jobs:
           $notes = @(
             '## Changes',
             '',
-            '- Use the original OpenCode client-menu icon in the workbench without color blending or a tinted tile.',
-            '- Render every client provider/model row through one shared component with the same neutral style as Codex.',
-            '- Keep additional models aligned within their own column and preserve update controls, error details and narrow-window layouts.',
+            '- Reject ambiguous provider/key routes, avoid replaying POSTs after ambiguous network failures, and respect per-request script retry limits.',
+            '- Recover interrupted configuration writes without overwriting unrelated edits; changing a paused gateway port no longer resumes it.',
+            '- Wait for application readiness before committing a Windows update or removing the old executable.',
+            '- Cache redacted snapshots, isolate usage readers from writers, and batch script logs with 30-day / 20,000-row retention.',
             '',
             "Use Settings > Application updates to install v$version, or install the full Setup. Providers, scripts, usage statistics and logs are preserved.",
             'Assets: Windows x64 Setup, program update ZIP, latest.json and SHA256SUMS.txt.'

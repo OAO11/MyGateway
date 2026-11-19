@@ -149,7 +149,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	g.inflight.Add(1)
 	g.mu.Unlock()
 	defer g.inflight.Done()
-	state := g.store.Snapshot()
+	state := g.store.routingSnapshot()
 
 	authorized := func() bool {
 		if req.Header.Get("Origin") != "" {
@@ -352,6 +352,11 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	secrets = append(secrets, key)
 	headers := AuthHeaders(p, key)
 	ctx, cancel := context.WithCancel(req.Context())
+	var budget *scriptAttemptBudget
+	if scripted {
+		budget = &scriptAttemptBudget{}
+		ctx = context.WithValue(ctx, scriptBudgetContext{}, budget)
+	}
 	defer cancel()
 	timer := time.AfterFunc(5*time.Minute, cancel)
 	defer timer.Stop()
@@ -386,7 +391,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 				row["outcome"] = "cancelled"
 				return
 			}
-			if attempt < upstreamMaxRetries && retryableUpstreamError(e) {
+			if !scripted && attempt < upstreamMaxRetries && retryableUpstreamError(e) {
 				if waitForUpstreamRetry(ctx, upstreamRetryDelay(nil, attempt, time.Now())) {
 					continue
 				}
@@ -402,7 +407,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			reject(502, "上游连接失败："+SanitizeError(e.Error(), secrets...))
 			return
 		}
-		if retryableUpstreamStatus(res.StatusCode) && attempt < upstreamRetryLimit(res.StatusCode) {
+		if !scripted && retryableUpstreamStatus(res.StatusCode) && attempt < upstreamRetryLimit(res.StatusCode) {
 			delay := upstreamRetryDelay(res, attempt, time.Now())
 			_ = res.Body.Close()
 			release()
@@ -417,7 +422,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			reject(http.StatusGatewayTimeout, "等待上游重试超时")
 			return
 		}
-		if protocol == "responses" && !continuationRecovered && responsesState(body["input"]) {
+		if protocol == "responses" && !continuationRecovered && (budget == nil || budget.available()) && responsesState(body["input"]) {
 			if rejection := inspectResponses(res); rejection != nil {
 				input, changed, err := g.recoverResponseInput(scope, body["input"], *rejection)
 				if err != nil {

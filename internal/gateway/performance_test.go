@@ -56,8 +56,31 @@ func TestPublicSnapshotIsDetachedAndRedactsCredentials(t *testing.T) {
 		t.Fatal("credential availability lost")
 	}
 	object(provider["models"].([]any)[0])["id"] = "changed"
+	next := object(store.Public()["providers"].([]any)[0])
+	if object(next["models"].([]any)[0])["id"] != "test-model" {
+		t.Fatal("returned snapshot aliases the shared public cache")
+	}
 	if store.state.Providers[0].Models[0].ID != "test-model" || store.state.Providers[0].Secret != "private-provider-key" {
 		t.Fatal("public snapshot mutated live configuration")
+	}
+}
+
+func TestPublicCacheInvalidatedOnlyAfterSuccessfulSave(t *testing.T) {
+	s, err := OpenStore(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	old := integer(s.Public()["port"])
+	err = s.Update(func(state *State) error { state.Port++; return fmt.Errorf("cancel fixture") })
+	if err == nil || integer(s.Public()["port"]) != old {
+		t.Fatal("failed update changed public snapshot")
+	}
+	if err = s.Update(func(state *State) error { state.Port++; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if integer(s.Public()["port"]) != old+1 {
+		t.Fatal("public snapshot stayed stale after commit")
 	}
 }
 func TestSessionStatusDoesNotExposeOrCopyCatalogue(t *testing.T) {

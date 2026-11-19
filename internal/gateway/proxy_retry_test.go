@@ -58,7 +58,7 @@ func TestGatewayRetriesTransientTransportFailure(t *testing.T) {
 	})
 	b.Gateway.client = &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
 		if calls.Add(1) == 1 {
-			return nil, &url.Error{Op: "Post", URL: request.URL.String(), Err: io.ErrUnexpectedEOF}
+			return nil, &url.Error{Op: "Post", URL: request.URL.String(), Err: &net.DNSError{Err: "timeout", IsTimeout: true}}
 		}
 		return &http.Response{
 			StatusCode: http.StatusOK,
@@ -74,6 +74,11 @@ func TestGatewayRetriesTransientTransportFailure(t *testing.T) {
 }
 
 func TestRetryableUpstreamErrorExcludesPermanentFailures(t *testing.T) {
+	for _, err := range []error{io.EOF, io.ErrUnexpectedEOF, &net.OpError{Op: "read", Err: &net.DNSError{Err: "timeout", IsTimeout: true}}} {
+		if retryableUpstreamError(err) {
+			t.Errorf("ambiguous transport error marked safe to replay: %v", err)
+		}
+	}
 	if retryableUpstreamError(&url.Error{Op: "Post", URL: "https://upstream.invalid", Err: &net.DNSError{Err: "no such host", IsNotFound: true}}) {
 		t.Fatal("permanent DNS failure was marked retryable")
 	}

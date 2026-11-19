@@ -372,6 +372,9 @@ func (b *Backend) saveProvider(input M) (M, error) {
 	if len(ciphers) > 1 {
 		p.KeyCiphers = ciphers[1:]
 	}
+	if e := validateKeyRoutes(p); e != nil {
+		return nil, e
+	}
 	e = b.Store.Update(func(s *State) error {
 		for _, other := range s.Providers {
 			if other.ID != p.ID && strings.EqualFold(other.Name, p.Name) {
@@ -460,10 +463,19 @@ func (b *Backend) savePort(ctx context.Context, value any) (M, error) {
 			return nil, errors.New("新端口与上游相同，请选择其他端口")
 		}
 	}
-	if port == state.Port && b.Gateway.Running() {
-		return M{"port": port, "autoSync": []M{}}, nil
+	running := b.Gateway.Running()
+	if port == state.Port {
+		return M{"port": port, "running": running, "autoSync": []M{}}, nil
 	}
-	e = b.Gateway.Rebind(port, func() error { return b.Store.Update(func(s *State) error { s.Port = port; MarkDirty(s); return nil }) })
+	persist := func() error { return b.Store.Update(func(s *State) error { s.Port = port; MarkDirty(s); return nil }) }
+	if !running {
+		if e = persist(); e != nil {
+			return nil, e
+		}
+		b.emit()
+		return M{"port": port, "running": false, "autoSync": []M{}}, nil
+	}
+	e = b.Gateway.Rebind(port, persist)
 	if e != nil {
 		return nil, fmt.Errorf("端口 %d 无法监听，原配置保留：%w", port, e)
 	}
@@ -483,5 +495,5 @@ func (b *Backend) savePort(ctx context.Context, value any) (M, error) {
 		results = b.autoSync(ctx, connected)
 	}
 	b.emit()
-	return M{"port": port, "autoSync": results}, nil
+	return M{"port": port, "running": true, "autoSync": results}, nil
 }

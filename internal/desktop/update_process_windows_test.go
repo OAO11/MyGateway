@@ -73,6 +73,12 @@ function Start-Process {
  if ($WindowStyle -ne 'Normal') { throw 'Application was not reopened visibly' }
  if (-not $script:setupWaited) { throw 'Restarted before installer finished' }
  if ($FilePath -cne (Join-Path $WorkingDirectory 'MyGateway.exe')) { throw 'Restart path changed' }
+ if ($PassThru) {
+  if ($ArgumentList -notmatch '^--update-ready=([0-9a-f]{32})$') { throw 'Missing per-launch readiness event' }
+  $event=[Threading.EventWaitHandle]::OpenExisting(('Local\MyGateway.UpdateReady.'+$Matches[1]))
+  try { $null=$event.Set() } finally { $event.Dispose() }
+  return [Diagnostics.Process]::GetCurrentProcess()
+ }
 }
 try {
 %s

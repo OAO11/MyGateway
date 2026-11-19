@@ -274,6 +274,25 @@ func renderConfig(data []byte, format string, edits []configEdit) ([]byte, error
 }
 func (s *ConfigSync) journalPath(client string) string { return filepath.Join(s.Dir, client+".json") }
 func (s *ConfigSync) readJournal(client string) (*configJournal, []byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.currentJournalLocked(client)
+}
+func (s *ConfigSync) currentJournalLocked(client string) (*configJournal, []byte, error) {
+	j, b, e := s.storedJournal(client)
+	if e != nil {
+		return nil, b, e
+	}
+	changed, err := s.recoverPendingLocked(client, b)
+	if err != nil {
+		return nil, nil, err
+	}
+	if changed {
+		return s.storedJournal(client)
+	}
+	return j, b, nil
+}
+func (s *ConfigSync) storedJournal(client string) (*configJournal, []byte, error) {
 	if !slices.Contains(RoutingClients, client) {
 		return nil, nil, errors.New("未知客户端")
 	}
@@ -281,21 +300,25 @@ func (s *ConfigSync) readJournal(client string) (*configJournal, []byte, error) 
 	if e != nil || b == nil {
 		return nil, b, e
 	}
+	j, e := s.parseJournal(client, b)
+	return j, b, e
+}
+func (s *ConfigSync) parseJournal(client string, b []byte) (*configJournal, error) {
 	j := &configJournal{}
-	if e = json.Unmarshal(b, j); e != nil || j.Version != 3 || j.Client != client {
-		return nil, b, errors.New("配置备份格式无效，已保留原文件")
+	if e := json.Unmarshal(b, j); e != nil || j.Version != 3 || j.Client != client {
+		return nil, errors.New("配置备份格式无效，已保留原文件")
 	}
 	seen := map[string]bool{}
 	for _, f := range j.Files {
 		if !slices.Contains(configFileKeys(client), f.Key) || filepath.Clean(f.Path) != filepath.Clean(s.Paths[f.Key]) || seen[f.Key] {
-			return nil, b, errors.New("备份路径与当前客户端目录不匹配")
+			return nil, errors.New("备份路径与当前客户端目录不匹配")
 		}
 		seen[f.Key] = true
 	}
 	if len(seen) != len(configFileKeys(client)) {
-		return nil, b, errors.New("配置备份缺少文件")
+		return nil, errors.New("配置备份缺少文件")
 	}
-	return j, b, nil
+	return j, nil
 }
 func (s *ConfigSync) encode(b []byte) (*string, error) {
 	if b == nil {
@@ -312,18 +335,28 @@ func (s *ConfigSync) decode(b *string) ([]byte, error) {
 	return []byte(str), e
 }
 func (s *ConfigSync) List() ([]M, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	out := []M{}
 	for _, c := range RoutingClients {
-		j, _, e := s.readJournal(c)
+		j, _, e := s.storedJournal(c)
 		if e != nil {
 			return nil, e
 		}
-		if j != nil {
+		_, statErr := os.Lstat(s.journalPath(c) + ".pending")
+		if statErr != nil && !os.IsNotExist(statErr) {
+			return nil, statErr
+		}
+		if j != nil || statErr == nil {
 			files := []string{}
-			for _, f := range j.Files {
-				files = append(files, f.Path)
+			for _, k := range configFileKeys(c) {
+				files = append(files, s.Paths[k])
 			}
-			out = append(out, M{"client": c, "time": j.Time, "files": files})
+			stamp := ""
+			if j != nil {
+				stamp = j.Time
+			}
+			out = append(out, M{"client": c, "time": stamp, "files": files, "pending": statErr == nil})
 		}
 	}
 	return out, nil
@@ -331,12 +364,9 @@ func (s *ConfigSync) List() ([]M, error) {
 func (s *ConfigSync) Plan(client string, state State, restoring bool) (*ConfigPlan, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	j, jb, e := s.readJournal(client)
+	j, jb, e := s.currentJournalLocked(client)
 	if e != nil {
 		return nil, e
-	}
-	if _, e = os.Stat(s.journalPath(client) + ".pending"); e == nil {
-		return nil, errors.New("检测到未完成的配置写入，已保留加密备份和 pending 记录，请先恢复该事务")
 	}
 	if restoring && j == nil {
 		return nil, errors.New("此客户端没有可恢复的备份")
@@ -512,10 +542,7 @@ func (s *ConfigSync) Execute(plan *ConfigPlan, expected string, force bool) (M, 
 	if len(plan.Conflicts) > 0 && !force {
 		return nil, errors.New("配置存在受管字段冲突，请确认合并")
 	}
-	if _, e := os.Stat(s.journalPath(plan.Client) + ".pending"); e == nil {
-		return nil, errors.New("存在未完成的配置写入")
-	}
-	_, jb, e := s.readJournal(plan.Client)
+	_, jb, e := s.currentJournalLocked(plan.Client)
 	if e != nil {
 		return nil, e
 	}
@@ -559,20 +586,14 @@ func (s *ConfigSync) Execute(plan *ConfigPlan, expected string, force bool) (M, 
 	defer s.cleanupSafetyBackups()
 	journalBytes, _ := json.MarshalIndent(journal, "", "  ")
 	pending := s.journalPath(plan.Client) + ".pending"
-	if e = AtomicWrite(pending, journalBytes); e != nil {
+	receipt, e := json.Marshal(pendingConfig{Version: 4, Prior: plan.JournalHash, Restoring: plan.Restoring, Journal: journalBytes, Before: saveBytes})
+	if e != nil {
+		return nil, e
+	}
+	if e = AtomicWrite(pending, receipt); e != nil {
 		return nil, e
 	}
 	written := []ConfigFile{}
-	write := func(path string, data []byte) error {
-		if data == nil {
-			e := os.Remove(path)
-			if os.IsNotExist(e) {
-				return nil
-			}
-			return e
-		}
-		return AtomicWrite(path, data)
-	}
 	for _, f := range plan.Files {
 		b, err := readOptional(f.Path)
 		if err != nil {
@@ -583,7 +604,7 @@ func (s *ConfigSync) Execute(plan *ConfigPlan, expected string, force bool) (M, 
 			e = errors.New("配置在写入期间变化，已停止")
 			break
 		}
-		if e = write(f.Path, f.Content); e != nil {
+		if e = replaceConfigFile(f.Path, f.Content); e != nil {
 			break
 		}
 		written = append(written, f)
@@ -604,7 +625,7 @@ func (s *ConfigSync) Execute(plan *ConfigPlan, expected string, force bool) (M, 
 				clean = false
 				continue
 			}
-			if err = write(f.Path, f.Before); err != nil {
+			if err = replaceConfigFile(f.Path, f.Before); err != nil {
 				clean = false
 			}
 		}

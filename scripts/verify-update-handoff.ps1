@@ -15,6 +15,7 @@ $exitSignal = Join-Path $runRoot 'parent.exit'
 $ready = Join-Path $runRoot 'helper.ready'
 $result = Join-Path $runRoot 'update-result.json'
 $versionOutput = Join-Path $runRoot 'restarted-version.txt'
+$pidOutput = Join-Path $runRoot 'restarted-pid.txt'
 $runnerSource = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../internal/desktop/update_runner.ps1')).Path
 function Quote-PS([string]$Value) { return "'" + $Value.Replace("'", "''") + "'" }
 function Wait-File([string]$Path, [int]$Seconds=30) {
@@ -41,8 +42,8 @@ $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($parentCo
 $parent = Start-Process powershell.exe -ArgumentList @('-NoProfile','-NonInteractive','-EncodedCommand',$encoded) -WindowStyle Hidden -PassThru
 try {
  Wait-File $parentReady
- # Run the actual production helper. Only the final relaunch uses --version so
- # acceptance can verify the installed binary without starting UI or mutating data.
+ # Start the actual UI with a disposable profile; the original installation's
+ # client configuration and data are not used by acceptance.
  $helperCode = @"
 `$ErrorActionPreference='Stop'
 . $(Quote-PS $runnerSource)
@@ -51,6 +52,12 @@ function Start-Process {
  if (`$FilePath -eq $(Quote-PS $exe)) {
   `$app=Microsoft.PowerShell.Management\Start-Process -FilePath `$FilePath -ArgumentList '--version' -WorkingDirectory `$WorkingDirectory -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput $(Quote-PS $versionOutput)
   if (`$app.ExitCode -ne 0) { throw 'Updated application failed to start' }
+  if (`$PassThru) {
+   `$env:MY_GATEWAY_TEST_DATA=$(Quote-PS (Join-Path $runRoot 'isolated-profile'))
+   `$ui=Microsoft.PowerShell.Management\Start-Process -FilePath `$FilePath -ArgumentList @(`$ArgumentList,'--hidden') -WorkingDirectory `$WorkingDirectory -WindowStyle Hidden -PassThru
+   [IO.File]::WriteAllText($(Quote-PS $pidOutput),[string]`$ui.Id)
+   return `$ui
+  }
  } else {
   Microsoft.PowerShell.Management\Start-Process @PSBoundParameters
  }
@@ -72,6 +79,10 @@ Invoke-GatewayUpdate -Installer $(Quote-PS $SetupPath) -InstallDir $(Quote-PS $I
  if ((Get-Content -LiteralPath $versionOutput -Raw).Trim() -ne "My Gateway $ExpectedVersion") { throw 'Updated application did not relaunch with the expected version' }
  Write-Output 'Production update helper waited for process exit, installed into the existing directory and relaunched the updated executable.'
 } finally {
+ if (Test-Path -LiteralPath $pidOutput) {
+  $ui=Get-Process -Id ([int][IO.File]::ReadAllText($pidOutput)) -ErrorAction SilentlyContinue
+  if ($ui -and $ui.Path -eq $exe) { $ui.Kill(); $null=$ui.WaitForExit(10000); $ui.Dispose() }
+ }
  if (-not $parent.HasExited) { [IO.File]::WriteAllText($exitSignal,'exit'); $null=$parent.WaitForExit(5000) }
  if ($helper -and -not $helper.HasExited) { Stop-Process -Id $helper.Id }
 }

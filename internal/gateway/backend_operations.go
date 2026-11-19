@@ -441,6 +441,9 @@ func (b *Backend) importProviders(ctx context.Context) (any, error) {
 	state := b.Store.Snapshot()
 	names := map[string]bool{}
 	for _, p := range state.Providers {
+		if err := validateKeyRoutes(p); err != nil {
+			return nil, err
+		}
 		names[strings.ToLower(p.Name)] = true
 	}
 	for _, raw := range items {
