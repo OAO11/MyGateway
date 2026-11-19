@@ -5,7 +5,7 @@ Unicode true
 !include "x64.nsh"
 !include "..\..\build\cache\webview2-payload.nsh"
 !ifndef VERSION
- !define VERSION "0.4.63"
+ !define VERSION "0.4.64"
 !endif
 !define PRODUCT "My Gateway"
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MyGatewayGo"
@@ -30,7 +30,7 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "My Gateway contributors"
 !define MUI_FINISHPAGE_RUN_NOTCHECKED
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "..\..\LICENSE"
-!define MUI_DIRECTORYPAGE_TEXT_TOP "程序、运行库、SQLite 数据库和缓存将保存在此目录。请选择有写入权限的独立文件夹，例如 D:\Apps\MyGateway。卸载时可保留 data。"
+!define MUI_DIRECTORYPAGE_TEXT_TOP "请选择可写的独立文件夹，例如 D:\Apps\MyGateway。覆盖升级时，请先从系统托盘退出 My Gateway，再选择原安装目录。"
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE ValidateInstallDirectory
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -40,6 +40,11 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "My Gateway contributors"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "SimpChinese"
 !insertmacro MUI_LANGUAGE "English"
+; All packaged files are required. Never skip a locked file and register a partial upgrade.
+AllowSkipFiles off
+LangString RequiredFileWriteError ${LANG_SIMPCHINESE} "无法写入文件：$\r$\n$0$\r$\n$\r$\n如果 My Gateway 正在运行，请等当前请求结束，从系统托盘选择“退出 My Gateway”，再点“重试”。关闭主窗口不会退出。若已退出，请检查文件是否被占用以及目录是否可写。"
+LangString RequiredFileWriteError ${LANG_ENGLISH} "Cannot write to:$\r$\n$0$\r$\n$\r$\nIf My Gateway is running, let active requests finish, choose 'Quit My Gateway' from the system tray, then click Retry. Closing the window does not quit. Otherwise, check whether the file is in use and the folder is writable."
+FileErrorText "" "$(RequiredFileWriteError)"
 Var VerifyMode
 Var RegisterMode
 Var CleanupFailed
@@ -134,7 +139,8 @@ Function ValidateInstallDirectory
  SetErrorLevel 2
  Abort
  directory_ok:
- SetErrorLevel 0
+ ; Clear any earlier directory error without overriding NSIS's eventual exit status.
+ SetErrorLevel -1
 FunctionEnd
 
 Section "My Gateway" Main

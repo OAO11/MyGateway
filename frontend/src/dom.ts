@@ -15,7 +15,6 @@ interface SelectorElements {
   "#action-details-content": HTMLElement;
   "#action-dialog": HTMLDialogElement;
   "#add-model": HTMLButtonElement;
-  "#apply-relay-selected": HTMLButtonElement;
   "#autostart": HTMLInputElement;
   "#breadcrumb": HTMLElement;
   "#cancel-dialog": HTMLButtonElement;

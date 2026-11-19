@@ -85,7 +85,8 @@ func TestPreviewConflictCancelDoesNotChangeEitherConfiguration(t *testing.T) {
 	in["mode"] = "aggregate"
 	before := b.Store.Snapshot()
 	p, e := b.Invoke(t.Context(), "previewClient", in)
-	if e != nil || len(object(p)["changes"].([]string)) == 0 || strings.Contains(strings.Join(object(p)["changes"].([]string), ""), "private-nested-preview") {
+	public, _ := json.Marshal(p)
+	if e != nil || len(object(p)["changes"].([]configChange)) == 0 || strings.Contains(string(public), "private-nested-preview") {
 		t.Fatal("unsafe or missing preview", e)
 	}
 	b.Prompts.OnChange = func(m M) {

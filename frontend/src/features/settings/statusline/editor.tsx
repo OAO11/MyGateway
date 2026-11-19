@@ -51,7 +51,7 @@ export function StatuslineSettings() {
   catch(err){if(mounted.current)setErrors(old=>({...old,[client]:errorText(err)}));}finally{if(mounted.current)setBusy(false);}
  }
  return <section className="panel settings-panel sl-panel" aria-label="客户端状态栏">
-  <div className="sl-heading"><div className="sl-heading-icon"><Terminal/></div><div><h3>客户端状态栏</h3><p>为 Claude Code 和 Codex CLI 配置终端底部信息。</p></div><span className="sl-local">本机配置</span></div>
+  <div className="sl-heading"><div className="sl-heading-icon"><Terminal/></div><div><h3>客户端状态栏</h3></div><span className="sl-local">本机配置</span></div>
   <div className="sl-tabs" role="tablist" aria-label="状态栏客户端">{(['claude','codex'] as const).map(id=><button key={id} id={'sl-tab-'+id} role="tab" aria-selected={client===id} aria-controls="sl-editor" disabled={busy} onClick={()=>{setClient(id);setMessage('');setConfirm(null);}} className={client===id?'active':''}><Terminal size={16}/>{id==='claude'?'Claude Code':'Codex CLI'}{drafts[id]&&views[id]&&JSON.stringify(drafts[id])!==JSON.stringify(draftOf(views[id]))&&<span className="sl-unsaved-dot" title="有未保存的修改"/>}</button>)}</div>
   <div id="sl-editor" role="tabpanel" aria-labelledby={'sl-tab-'+client}>
    {errors[client]&&<div className="sl-notice error" role="alert">{errors[client]} <button onClick={()=>{if(dirty)setConfirm('reload');else void load(client);}} disabled={busy||loading[client]}>重新读取</button></div>}

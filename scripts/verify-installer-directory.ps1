@@ -5,7 +5,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $SetupPath = (Resolve-Path -LiteralPath $SetupPath).Path
 if (-not $WorkingDirectory) { $WorkingDirectory = [IO.Path]::GetTempPath() }
-$runRoot = Join-Path $WorkingDirectory ('MyGateway-directory-check-' + [guid]::NewGuid().ToString('N'))
+$workingRoot = (Resolve-Path -LiteralPath $WorkingDirectory).ProviderPath
+$runName = 'MyGateway-directory-check-' + [guid]::NewGuid().ToString('N')
+$runRoot = Join-Path $workingRoot $runName
 New-Item -ItemType Directory -Path $runRoot | Out-Null
 [IO.File]::WriteAllText((Join-Path $runRoot 'unrelated-file.txt'), 'Keep files in the selected parent directory.')
 if (-not ('InstallerDirectoryWindows' -as [type])) {
@@ -43,8 +45,8 @@ public static class InstallerDirectoryWindows {
 }
 "@
 }
-function Wait-Installer([scriptblock]$Check, [string]$Operation) {
- $deadline = [DateTime]::UtcNow.AddSeconds(40)
+function Wait-Installer([scriptblock]$Check, [string]$Operation, [int]$TimeoutSeconds = 40) {
+ $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
  do {
   $value = & $Check
   if ($value) { return $value }
@@ -71,11 +73,32 @@ function Assert-NoValidationDialog {
   }
  }
 }
-$installer = Start-Process -FilePath $SetupPath -ArgumentList @('/VERIFYONLY', "/D=$runRoot\MyGateway") -WindowStyle Hidden -PassThru
+$validPath = Join-Path $runRoot '新的安装位置\MyGateway'
+$data = New-Item -ItemType Directory -Path (Join-Path $validPath 'data') -Force
+$oldExe = Join-Path $validPath 'MyGateway.exe'
+Copy-Item -LiteralPath "$env:SystemRoot\System32\where.exe" -Destination $oldExe
+$oldHash = (Get-FileHash -LiteralPath $oldExe).Hash
+$marker = Join-Path $validPath 'mygateway-go.install'
+[IO.File]::WriteAllText($marker, "[Install]`r`nDirectory=$validPath`r`nRegistered=0`r`n", [Text.Encoding]::Unicode)
+$sentinel = Join-Path $data.FullName 'keep.txt'
+[IO.File]::WriteAllText($sentinel, 'Keep user data during a locked upgrade.')
+$dataHash = (Get-FileHash -LiteralPath $sentinel).Hash
+$lock = [IO.File]::Open($oldExe, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+$installer = $null
+$wizard = [IntPtr]::Zero
+$previousTestData = $env:MY_GATEWAY_TEST_DATA
 try {
+ $env:MY_GATEWAY_TEST_DATA = $data.FullName
+ # /VERIFYONLY exercises the normal file copy without registering a test installation.
+ $installer = Start-Process -FilePath $SetupPath -ArgumentList @('/S','/VERIFYONLY', "/D=$validPath") -WindowStyle Hidden -PassThru
+ if (-not $installer.WaitForExit(180000)) { throw 'Silent Setup timed out on a locked executable' }
+ if ($installer.ExitCode -eq 0 -or (Test-Path -LiteralPath (Join-Path $validPath 'LICENSE'))) { throw "Silent Setup skipped a locked executable or reported success (exit $($installer.ExitCode))" }
+ if ((Get-FileHash -LiteralPath $oldExe).Hash -ne $oldHash -or (Get-FileHash -LiteralPath $sentinel).Hash -ne $dataHash) { throw 'Blocked Setup changed the executable or data' }
+ $installer.Dispose()
+ $installer = Start-Process -FilePath $SetupPath -ArgumentList @('/VERIFYONLY', "/D=$runRoot\MyGateway") -WindowStyle Hidden -PassThru
  $wizard = Wait-Installer { foreach ($window in (Read-Dialogs)) { if ([InstallerDirectoryWindows]::GetDlgItem($window, 1) -ne [IntPtr]::Zero) { return $window } } } 'installer wizard'
  [InstallerDirectoryWindows]::Click([InstallerDirectoryWindows]::GetDlgItem($wizard, 1))
- $license = Wait-Installer { Find-Control $wizard 'RichEdit20W' } 'license page'
+ $null = Wait-Installer { (Find-Control $wizard 'RichEdit20W') -ne [IntPtr]::Zero } 'license page'
  [InstallerDirectoryWindows]::Click([InstallerDirectoryWindows]::GetDlgItem($wizard, 1))
  $edit = Wait-Installer { foreach ($child in [InstallerDirectoryWindows]::Children($wizard)) { $candidate = [InstallerDirectoryWindows]::GetDlgItem($child, 1019); if ($candidate -ne [IntPtr]::Zero) { return $candidate } } } 'installation directory page'
  # A nonempty parent is valid during browsing; validation belongs to Install.
@@ -95,7 +118,6 @@ try {
  if ($dismiss -eq [IntPtr]::Zero) { $dismiss = [InstallerDirectoryWindows]::GetDlgItem($validation, 2) }
  [InstallerDirectoryWindows]::Click($dismiss)
  $null = Wait-Installer { if ($validation -notin (Read-Dialogs)) { return $true } } 'validation dismissal'
- $validPath = Join-Path $runRoot '新的安装位置\MyGateway'
  [InstallerDirectoryWindows]::SetText($edit, $validPath)
  Assert-NoValidationDialog
  [InstallerDirectoryWindows]::Click($browse)
@@ -105,9 +127,29 @@ try {
  if ([InstallerDirectoryWindows]::Text($edit) -ne $validPath) { throw 'Canceling Browse changed the selected install path' }
  if ((Get-Content -LiteralPath (Join-Path $runRoot 'unrelated-file.txt') -Raw) -ne 'Keep files in the selected parent directory.') { throw 'Directory selection altered existing files' }
  Write-Output 'Directory editing, Browse selection/cancel, repeated Browse and Install-only validation passed.'
+ [InstallerDirectoryWindows]::Click([InstallerDirectoryWindows]::GetDlgItem($wizard, 1))
+ $blocked = Wait-Installer { foreach ($window in (Read-Dialogs)) { foreach ($child in [InstallerDirectoryWindows]::Children($window)) {
+  $text = [InstallerDirectoryWindows]::Text($child)
+  if ($text.Contains($oldExe) -and $text -match '退出 My Gateway|Quit My Gateway') { return $window }
+ } } } 'locked-file instructions'
+ $retry = [InstallerDirectoryWindows]::GetDlgItem($blocked, 4)
+ if ($retry -eq [IntPtr]::Zero -or [InstallerDirectoryWindows]::GetDlgItem($blocked, 2) -eq [IntPtr]::Zero -or [InstallerDirectoryWindows]::GetDlgItem($blocked, 5) -ne [IntPtr]::Zero) { throw 'Locked-file dialog must offer Retry/Cancel, never Ignore' }
+ $lock.Dispose()
+ [InstallerDirectoryWindows]::Click($retry)
+ # The Finish page offers to run My Gateway, unchecked by default. Leave that box alone.
+ $null = Wait-Installer { foreach ($child in [InstallerDirectoryWindows]::Children($wizard)) {
+  if ([InstallerDirectoryWindows]::Class($child) -eq 'Button' -and [InstallerDirectoryWindows]::Text($child).Contains('My Gateway')) { return $true }
+ } } 'successful installation after Retry' 180
+ [InstallerDirectoryWindows]::Click([InstallerDirectoryWindows]::GetDlgItem($wizard, 1))
+ if (-not $installer.WaitForExit(30000) -or $installer.ExitCode -ne 0) { throw 'Retried Setup did not finish successfully' }
+ $installedVersion = (Get-Item -LiteralPath $oldExe).VersionInfo.FileVersion
+ if ($installedVersion -ne (Get-Item -LiteralPath $SetupPath).VersionInfo.FileVersion -or -not (Test-Path -LiteralPath (Join-Path $validPath 'Uninstall.exe')) -or (Get-FileHash -LiteralPath $sentinel).Hash -ne $dataHash) { throw 'Retry failed to install the expected version and preserve data' }
+ Write-Output 'Locked silent upgrade failed safely; interactive Retry replaced the executable and preserved data.'
 } finally {
- if (-not $installer.HasExited) {
-  [InstallerDirectoryWindows]::PostMessageW($wizard, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+ $env:MY_GATEWAY_TEST_DATA = $previousTestData
+ $lock.Dispose()
+ if ($installer -and -not $installer.HasExited) {
+  if ($wizard -ne [IntPtr]::Zero) { [InstallerDirectoryWindows]::PostMessageW($wizard, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null }
   $closeDeadline = [DateTime]::UtcNow.AddSeconds(5)
   while (-not $installer.HasExited -and [DateTime]::UtcNow -lt $closeDeadline) {
    foreach ($window in (Read-Dialogs)) {
@@ -116,6 +158,10 @@ try {
    }
    Start-Sleep -Milliseconds 100
   }
-  if (-not $installer.HasExited) { Stop-Process -Id $installer.Id }
+  if (-not $installer.HasExited) { Stop-Process -Id $installer.Id; $installer.WaitForExit() }
  }
+ if ($installer) { $installer.Dispose() }
+ $ownedRoot = Get-Item -LiteralPath $runRoot -ErrorAction Stop
+ if ($ownedRoot.FullName -ne (Join-Path $workingRoot $runName) -or ($ownedRoot.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Refusing to remove an unexpected verification directory' }
+ Remove-Item -LiteralPath $ownedRoot.FullName -Recurse -Force
 }

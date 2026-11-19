@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"slices"
 	"time"
@@ -46,13 +45,12 @@ func (b *Backend) routeCheck(ctx context.Context, in M, test bool) (any, error) 
 	if keyLabel == "" {
 		keyLabel = "默认 Key"
 	}
-	description := fmt.Sprintf("客户端：%s\n供应商：%s\nKey 标识：%s\n请求模型：%s\n协议：%s", client, r.Provider.Name, keyLabel, r.Model.RequestModel, endpoint)
 	if !test {
 		last, e := b.Usage.lastRoute(ctx, client, r.ID, r.KeyID, r.Model.RequestModel, endpoint)
 		if e != nil {
 			return nil, e
 		}
-		return M{"message": description, "last": last}, nil
+		return M{"provider": r.Provider.Name, "keyLabel": keyLabel, "model": r.Model.RequestModel, "protocol": endpoint, "last": last}, nil
 	}
 	if !b.Gateway.Running() {
 		return nil, errors.New("请先启动网关")
@@ -87,7 +85,7 @@ func (b *Backend) routeCheck(ctx context.Context, in M, test bool) (any, error) 
 	req.Header.Set("Authorization", "Bearer "+s.GatewayToken)
 	req.Header.Set("Content-Type", "application/json")
 	b.Gateway.ServeHTTP(discardProbe{make(http.Header)}, req)
-	return M{"ok": res.OK, "status": res.Status, "requestId": res.RequestID, "message": description}, nil
+	return M{"ok": res.OK, "status": res.Status, "requestId": res.RequestID}, nil
 }
 func (u *UsageDB) lastRoute(ctx context.Context, client, route, key, model, endpoint string) (M, error) {
 	u.readers.RLock()

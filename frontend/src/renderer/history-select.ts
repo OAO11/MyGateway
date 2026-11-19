@@ -62,6 +62,7 @@ export function mountSelect(select) {
  const onScroll=event=>{if(isOpen()&&!menu.contains(event.target)){const box=trigger.getBoundingClientRect();if(box.bottom<0||box.top>window.innerHeight)close();else position();}};
  window.addEventListener('resize',onResize);document.addEventListener('scroll',onScroll,true);
  return{
+  sync,
   capture:()=>({id:select.id,focused:document.activeElement===trigger,open:isOpen(),activeValue:options[active]?.dataset.value,scrollTop:menu.scrollTop}),
   restore(state,sameContext){if(state.focused)trigger.focus({preventScroll:true});if(state.open&&sameContext){const index=options.findIndex(item=>item.dataset.value===state.activeValue);if(index>=0)active=index;open();menu.scrollTop=state.scrollTop;}},
   destroy(remove=false){close();unbindToggle();select.removeEventListener('change',sync);window.removeEventListener('resize',onResize);document.removeEventListener('scroll',onScroll,true);if(remove){trigger.remove();menu.remove();select.hidden=false;}}

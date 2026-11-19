@@ -109,8 +109,8 @@ jobs:
           $env:MYGATEWAY_UPDATE_ACCEPTANCE_BIN = (Resolve-Path -LiteralPath 'build/bin').Path
           go test ./internal/desktop -run TestProgramUpdateAcceptance -count=1 -v
           if ($LASTEXITCODE -ne 0) { throw 'Program update acceptance failed' }
-      - name: Verify interactive installation directory selection
-        timeout-minutes: 5
+      - name: Verify directory selection and upgrades with a locked executable
+        timeout-minutes: 8
         run: |
           $version = (Get-Content frontend/package.json -Raw | ConvertFrom-Json).version
           ./scripts/verify-installer-directory.ps1 -SetupPath "release/My-Gateway-Setup-$version-win-x64.exe"
@@ -222,9 +222,9 @@ jobs:
           $notes = @(
             '## Changes',
             '',
-            '- Reconcile reported usage by provider and key; drill into incomplete records and export a redacted CSV.',
-            '- Inspect a fixed route, optionally send one billed test, preview client changes and protect pinned/default models.',
-            '- Save routing presets, migrate using a password-encrypted archive, and keep data when uninstalling.',
+            '- Simplify the workbench and configuration pages; keep timestamps, controls and actionable warnings.',
+            '- Compare current and proposed settings by file; see reasoning levels without exposing credentials. Inspect a saved route and run a billed probe only after confirmation.',
+            '- Setup no longer skips locked files: quit from the system tray and retry. Silent upgrades now fail rather than reporting partial success.',
             '- Install the full Setup over the original directory to upgrade the uninstaller. The program-only ZIP does not replace older uninstallers, which delete user data.',
             '',
             "Use Settings > Application updates to install v$version, or install the full Setup. Providers, scripts, usage statistics and logs are preserved.",

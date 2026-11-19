@@ -11,7 +11,7 @@ test('any HTTP status counts as reachable and the page no longer claims to use t
   const output=html({providers:[provider],providerChecks:{p1:{id:'p1',status:'success',httpStatus,latencyMs:21}}});
   assert.match(output,/连通成功/);
   assert.match(output,new RegExp('HTTP '+httpStatus));
-  assert.match(output,/只探测上游地址是否可达/);
+  assert.doesNotMatch(output,/只探测上游地址是否可达/);
   assert.doesNotMatch(output,/测试失败|通过模型目录检查连通性/);
  }
 });

@@ -11,7 +11,19 @@ import (
 
 var previewRoute = regexp.MustCompile(`^p_[a-f0-9]{12}/[a-zA-Z0-9_./:\[\]-]{1,160}$`)
 
-func configChangeSummary(path string, keys []string, a, b configField) string {
+type configChange struct {
+	File   string `json:"file"`
+	Field  string `json:"field"`
+	Kind   string `json:"kind"`
+	Before string `json:"before"`
+	After  string `json:"after"`
+}
+
+func (c configChange) summary() string {
+	return fmt.Sprintf("%s · %s：%s → %s", c.File, c.Field, c.Before, c.After)
+}
+
+func previewChange(path string, keys []string, a, b configField) configChange {
 	field := strings.Join(keys, ".")
 	if field == "" {
 		field = "模型目录"
@@ -22,19 +34,29 @@ func configChangeSummary(path string, keys []string, a, b configField) string {
 			return "未设置"
 		}
 		switch field {
-		case "model", "defaultModel", "model_reasoning_effort", "model_context_window", "model_auto_compact_token_limit", "autoCompactEnabled", "model_provider", "autoupdate":
+		case "model", "defaultModel", "model_reasoning_effort", "model_context_window", "model_auto_compact_token_limit", "model_supports_reasoning_summaries", "autoCompactEnabled", "model_provider", "autoupdate", "compaction.auto", "compaction.enabled", "retry.enabled", "retry.maxRetries":
 			switch v := f.Value.(type) {
 			case bool, int, int64, float64:
 				return fmt.Sprint(v)
 			case string:
-				if (field == "model" || field == "defaultModel") && previewRoute.MatchString(v) && !strings.Contains(v, "://") || field == "model_provider" && v == "my_gateway" || field == "model_reasoning_effort" && slices.Contains([]string{"minimal", "low", "medium", "high", "xhigh", "ultra"}, v) {
+				level := strings.ToLower(strings.TrimSpace(v))
+				if field == "model_reasoning_effort" && (slices.Contains(reasoningLevels, level) || level == "auto") {
+					return strings.TrimSpace(v)
+				}
+				if (field == "model" || field == "defaultModel") && previewRoute.MatchString(v) && !strings.Contains(v, "://") || field == "model_provider" && v == "my_gateway" {
 					return SanitizeError(v)
 				}
 			}
 		}
 		return "已设置（内容隐藏）"
 	}
-	return fmt.Sprintf("%s · %s：%s → %s", path, field, show(a), show(b))
+	kind := "update"
+	if !a.Exists {
+		kind = "add"
+	} else if !b.Exists {
+		kind = "remove"
+	}
+	return configChange{File: path, Field: field, Kind: kind, Before: show(a), After: show(b)}
 }
 
 type approvedPlanContext struct{}

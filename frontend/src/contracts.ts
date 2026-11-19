@@ -53,7 +53,7 @@ export interface UsageResult {
  options:{providers:{id:string;name:string}[];models:string[];statuses:number[]};history:{total:number;first:number|null;retention:string};refreshedAt:string;
 }
 export interface SpecializedResults {
- routeInfo:{message:string;last?:{startedAt:number;status:number;outcome:string}|null};testRoute:{ok:boolean;status:number;requestId:string;message:string};previewClient:{changes:string[]};profileArchive:{message?:string;cancelled?:boolean};exportUsage:{count:number;cancelled?:boolean};
+ routeInfo:{provider:string;keyLabel:string;model:string;protocol:string;last?:{startedAt:number;status:number;outcome:string}|null};testRoute:{ok:boolean;status:number;requestId:string};previewClient:{changes:{file:string;field:string;kind:'add'|'update'|'remove';before:string;after:string}[]};profileArchive:{message?:string;cancelled?:boolean};exportUsage:{count:number;cancelled?:boolean};
  saveGatewayPort:{port:number;running:boolean;autoSync:NonNullable<OperationResult['autoSync']>};
  getStatusline:StatuslineView;previewStatusline:StatuslineView;saveStatusline:StatuslineView;restoreStatusline:StatuslineView;
  getProviderKey:{key:string};snapshot:AppSnapshot;checkProviders:ProviderCheck[];sessions:SessionData;deleteSessions:SessionDeletionResult;sessionTranscript:SessionTranscript;browseFiles:FileListing;

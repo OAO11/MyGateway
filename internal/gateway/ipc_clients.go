@@ -16,8 +16,8 @@ func (b *Backend) invokeClients(ctx context.Context, method string, payload any,
 		if e != nil {
 			return nil, e
 		}
-		changes := []string{}
-		if p != nil {
+		changes := []configChange{}
+		if p != nil && len(p.Changes) > 0 {
 			changes = p.Changes
 		}
 		return M{"changes": changes}, nil

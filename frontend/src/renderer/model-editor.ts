@@ -128,6 +128,5 @@ export function createModelEditor({getDraft,getState=()=>null,readDraft,api,toas
   if(!await confirmAction(official!==undefined?'应用官网参数？':'应用中转预设？','将替换基础上下文与输入/输出参数，保留模型身份、思考设置和 1M。该操作不证明上游能力。'))return;
   draft().models[i]=normalize(official!==undefined?applyOfficialDefaults(m,m.pendingOfficialModelId):applyRelayPreset(m));delete draft().models[i].pendingOfficialModelId;redraw();
  }));
- $('#apply-relay-selected').onclick=run(async()=>{const matches=selected().filter(({m})=>metadata(m));if(!matches.length)return toast('当前已选模型没有可匹配资料');if(!await confirmAction('为已选模型应用中转预设？',`将更新 ${matches.length} 个模型的基础参数。已识别 GPT 窗口最高 272K；保留 1M 和菜单名。`))return;for(const {m,i}of matches)draft().models[i]=normalize(applyRelayPreset(m));redraw();});
  return {close:()=>closePicker(true),load(){invalidateFetch();beforePicker=null;$('#model-picker-dialog').close();$('#picker-error').textContent='';active='codex';expanded.clear();$('#manual-model-area').hidden=true;draft().models=draft().models.map(normalize);render();},render,openPicker};
 }
