@@ -1,17 +1,17 @@
 {
   "fixed": {
-    "file_version": "0.4.60.0",
-    "product_version": "0.4.60.0"
+    "file_version": "0.4.61.0",
+    "product_version": "0.4.61.0"
   },
   "info": {
     "0409": {
-      "ProductVersion": "0.4.60",
+      "ProductVersion": "0.4.61",
       "CompanyName": "My Gateway",
       "FileDescription": "My Gateway - Local AI Gateway",
       "LegalCopyright": "My Gateway contributors",
       "ProductName": "My Gateway",
       "OriginalFilename": "MyGateway.exe",
-      "FileVersion": "0.4.60.0"
+      "FileVersion": "0.4.61.0"
     }
   }
 }

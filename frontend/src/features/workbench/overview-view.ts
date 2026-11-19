@@ -2,6 +2,7 @@ import {visibleClientIds, CLIENT_LABELS} from '../../core/client-registry.ts';
 import {routesFor} from '../../core/routing.ts';
 import {clientUpdateView, clientUpdateAllView, clientUpdateProgress} from '../clients/client-update-view.ts';
 import {clientUpdating} from '../../core/client-update-state.ts';
+import {renderClientModelList} from './client-model-list.ts';
 
 // Local vector artwork stays sharp at Windows display scaling levels.
 const shapes = {
@@ -36,9 +37,7 @@ export function createOverviewView({getState, esc, icon, clientLogo, syncBadge})
    const name = route.model.displayName || route.model.id;
    entry.models.add(route.model.routeKey?.label ? `${name} (${route.model.routeKey.label})` : name);
   }
-  const modelList = [...modelsByProvider.values()].map(({provider, models}) =>
-   `<div class="client-provider-models"><span class="client-provider-name">${esc(provider.name)}</span><ul class="client-provider-model-names" aria-label="${esc(provider.name)}的已配置模型">${[...models].map(name => `<li class="client-model-chip">${esc(name)}</li>`).join('')}</ul></div>`
-  ).join('');
+  const modelList = renderClientModelList([...modelsByProvider.values()], esc);
   return `<article class="client-card" data-client-card="${client}" aria-label="${CLIENT_LABELS[client]}">
    <div class="client-top">${clientLogo(client)}<div class="client-name"><span class="client-title">${CLIENT_LABELS[client]}${clientUpdateProgress(client,state,esc)}</span><small class="client-version">${esc(version)}</small></div>${syncBadge(client)}</div>
    ${update || (locked?'':`<div class="client-update client-update-missing client-update-compact"><div class="client-update-message"><span class="client-update-label">${detected?.installed === false ? '安装客户端，开始使用你的模型' : '正在检测本机客户端…'}</span></div><div class="client-update-actions"><button type="button" class="text-button" data-action="page" data-page="clients">${detected?.installed === false ? '前往安装' : '管理客户端'} ${icon('arrow')}</button></div></div>`)}

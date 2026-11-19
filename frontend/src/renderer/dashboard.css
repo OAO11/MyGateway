@@ -187,13 +187,9 @@ body[data-page='overview'] .workspace > footer { display: none; }
 }
 .overview-dashboard .client-top { min-height: 68px; padding: 16px 18px 12px; gap: 12px; flex-wrap: nowrap; }
 .overview-dashboard .client-logo { flex: 0 0 32px; width: 32px; height: 32px; border-radius: 0; background: transparent; box-shadow: none; }
-.overview-dashboard .client-logo.claude { background: transparent; }
 .overview-dashboard .client-logo .cli-icon { width: 30px; height: 30px; }
 .overview-dashboard .client-logo.codex .cli-icon { flex: 0 0 40px; width: 40px; height: 40px; }
 .overview-dashboard .client-logo .cli-icon img { width: 100%; height: 100%; object-fit: contain; }
-.overview-dashboard .client-logo.opencode { overflow: hidden; border-radius: 5px; background: rgb(194 157 233); }
-.overview-dashboard .client-logo.opencode .cli-icon { width: 32px; height: 32px; }
-.overview-dashboard .client-logo.opencode img { mix-blend-mode: screen; }
 .overview-dashboard .client-name { display: flex; flex: 1 1 auto; flex-direction: column; align-items: flex-start; gap: 0; min-width: 0; color: rgb(33 42 62); }
 .overview-dashboard .client-title { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; font-size: 14px; line-height: 19px; font-weight: 650; overflow-wrap: anywhere; }
 .overview-dashboard .client-name .client-version { max-width: 100%; margin: 0; color: rgb(120 130 151); font-size: 11px; line-height: 15px; font-weight: 400; overflow-wrap: anywhere; }
@@ -244,12 +240,10 @@ body[data-page='overview'] .workspace > footer { display: none; }
  background: transparent;
  text-align: left;
 }
-.overview-dashboard .client-card[data-client-card='claude'] .client-provider-models { grid-template-columns: minmax(0, 72px) minmax(0, 1fr); border-color: transparent; background: rgb(248 244 255); }
 .overview-dashboard .client-provider-name { display: flex; align-items: center; min-width: 0; padding: 0 8px 0 0; border-right: 1px solid rgb(225 230 241); color: rgb(51 61 83); font-size: 12px; font-weight: 600; line-height: 18px; overflow-wrap: anywhere; }
 /* Only the models wrap, so each new line starts below the first model. */
 .overview-dashboard .client-provider-model-names { display: flex; flex-wrap: wrap; align-content: center; align-items: center; gap: 5px 8px; min-width: 0; margin: 0; padding: 0; list-style: none; }
 .overview-dashboard .client-model-chip { display: inline-block; min-width: 0; max-width: 100%; padding: 2px 6px; border: 0; border-radius: 2px; background: rgb(243 245 252); color: rgb(61 73 102); font-size: 12px; font-weight: 600; line-height: 18px; white-space: normal; overflow-wrap: anywhere; }
-.overview-dashboard .client-card[data-client-card='claude'] .client-model-chip { background: rgb(241 236 252); }
 .overview-dashboard .client-model-empty { padding: 7px 0; color: rgb(120 130 151); font-size: 12px; text-align: center; }
 .overview-dashboard .client-card-bottom { margin-top: auto; min-height: 42px; padding: 8px 18px; border-top: 1px solid rgb(239 242 248); background: transparent; }
 .overview-dashboard .client-card-bottom code { margin: 0; padding: 0; border-radius: 0; background: none; color: rgb(123 134 157); font: 12px/20px 'Segoe UI', sans-serif; }

@@ -210,8 +210,8 @@ jobs:
           $notes = @(
             '## Changes',
             '',
-            '- Match the new workbench reference with white client cards, plain names and versions, subtle separators and compact footer actions.',
-            '- Display green update checks, dot-style sync indicators and flat provider/model rows with a soft violet accent for Claude Code.',
+            '- Use the original OpenCode client-menu icon in the workbench without color blending or a tinted tile.',
+            '- Render every client provider/model row through one shared component with the same neutral style as Codex.',
             '- Keep additional models aligned within their own column and preserve update controls, error details and narrow-window layouts.',
             '',
             "Use Settings > Application updates to install v$version, or install the full Setup. Providers, scripts, usage statistics and logs are preserved.",

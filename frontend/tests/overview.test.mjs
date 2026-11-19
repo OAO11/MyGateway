@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 import {createOverviewView} from '../src/features/workbench/overview-view.ts';
+import {renderClientModelList} from '../src/features/workbench/client-model-list.ts';
 import {createClientApplicationsView} from '../src/features/clients/client-applications-view.ts';
 import {APP_IDS,CLIENT_IDS} from '../src/core/client-registry.ts';
 
@@ -36,6 +38,20 @@ test('workbench client cards list configured models grouped by provider',()=>{
  assert.match(html,/aria-label="供应商A的已配置模型"><li[^>]*>模型1<\/li><li[^>]*>模型2<\/li><\/ul>/);
  assert.match(html,/aria-label="供应商B的已配置模型"><li[^>]*>模型3<\/li><\/ul>/);
  assert.doesNotMatch(html,/3 个模型/);
+});
+
+test('all workbench client cards share the same provider and model list component and styling',async()=>{
+ const state=snapshot(CLIENT_IDS);
+ state.providers=[{id:'one',name:'供应商A',enabled:true,protocols:['responses','messages','chat'],models:[{id:'model-a',displayName:'模型A',listed:true}]}];
+ for(const client of CLIENT_IDS)state.clients[client]={mode:'aggregate',providerIds:['one'],modelIds:['one/model-a']};
+ const html=overview(state);
+ assert.equal((html.match(/class="client-provider-models"/g)||[]).length,CLIENT_IDS.length);
+ for(const client of CLIENT_IDS)assert.match(html,new RegExp(`data-client-card="${client}"`));
+ const htmlEsc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+ assert.equal(renderClientModelList([{provider:{name:'<供应商>'},models:new Set(['模型&'])}],htmlEsc),'<div class="client-provider-models"><span class="client-provider-name">&lt;供应商&gt;</span><ul class="client-provider-model-names" aria-label="&lt;供应商&gt;的已配置模型"><li class="client-model-chip">模型&amp;</li></ul></div>');
+ const css=await readFile(new URL('../src/renderer/dashboard.css',import.meta.url),'utf8');
+ assert.doesNotMatch(css,/\.client-logo\.opencode(?:\s|\{|\.)/);
+ assert.doesNotMatch(css,/\.client-card\[data-client-card=['"]claude['"]\] \.client-(?:provider-models|model-chip)/);
 });
 
 test('workbench uses compact client update states and omits successful batch summaries',()=>{
