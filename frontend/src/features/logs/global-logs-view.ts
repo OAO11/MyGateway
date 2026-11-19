@@ -11,13 +11,19 @@ import {renderPagination} from '../../renderer/pagination.ts';
 const number=v=>v==null?'—':Number(v).toLocaleString('en-US');
 const duration=v=>v==null?'—':v<1000?Math.round(v)+' ms':(v/1000).toFixed(2)+' s';
 const compact=v=>v==null?'—':v>=1e6?(v/1e6).toFixed(2)+'M':v>=1e3?(v/1e3).toFixed(1)+'K':number(v);
-function effortDrops(row:UsageRow):string[]{
+function modelEffort(row:UsageRow){
  const rank=(value?:string|null)=>typeof value==='string'?REASONING_LEVELS.indexOf(value.trim().toLowerCase()):-1;
  const requested=rank(row.requestedReasoningEffort),sent=rank(row.reasoningEffort),reported=rank(row.reportedReasoningEffort);
- const drops:string[]=[];
- if(sent>=0&&requested>sent)drops.push(`网关转发降档：${REASONING_LEVELS[requested]} → ${REASONING_LEVELS[sent]}`);
- if(reported>=0&&sent>reported)drops.push(`上游回报较低：${REASONING_LEVELS[sent]} → ${REASONING_LEVELS[reported]}`);
- return drops;
+ const comparable=sent>=0||!row.reasoningEffort;
+ const current=reported>=0?reported:sent>=0?sent:comparable?requested:-1;
+ const chain=current>=0?[current]:[];
+ // Work back from the last observed level; a temporary reduction is not the final level.
+ if(reported>=0&&sent>reported)chain.unshift(sent);
+ if(comparable&&chain.length&&requested>chain[0])chain.unshift(requested);
+ const budget=/^budget:([1-9]\d{0,12})$/.exec(row.reasoningEffort??'');
+ const forwarded=REASONING_LEVELS[sent]??(budget?`预算 ${budget[1]} Tokens`:'无记录');
+ const title=`思考强度\n客户端请求：${REASONING_LEVELS[requested]??'无记录'}\n网关转发：${forwarded}\n上游回报：${REASONING_LEVELS[reported]??'未上报'}`;
+ return {text:chain.map(level=>REASONING_LEVELS[level]).join(' ＞ ')||'—',drop:chain.length>1,title};
 }
 const localDate=()=>{const d=new Date();return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 export function createGlobalLogsView({api,esc,icon,toast,getState=()=>({})}){
@@ -52,12 +58,12 @@ export function createGlobalLogsView({api,esc,icon,toast,getState=()=>({})}){
  function resultText(row){return row.outcome==='success'?'请求完成':row.errorMessage||(row.upstreamStatus?`上游 HTTP ${row.upstreamStatus}，未记录错误说明`:row.outcome==='cancelled'?'客户端已取消请求':row.outcome==='rejected'?'请求未送至上游':'未记录错误说明');}
  function renderRows(){return(data?.rows||[]).map(row=>{
   const success=row.outcome==='success',label=requestOutcomeLabel(row.outcome);
-  const drops=effortDrops(row);
+  const effort=modelEffort(row);
   return `<tr data-global-record="${esc(row.id)}" class="${selectedIds.has(row.id)?'is-selected':''} ${success?'':'has-error'}">
    <td class="log-check-column"><input type="checkbox" data-global-select="${esc(row.id)}" aria-label="选择日志 ${esc(row.id)}" ${selectedIds.has(row.id)?'checked':''} ${deleting?'disabled':''}></td>
    <td>${renderRequestTime(row.startedAt,esc)}<span class="log-state ${success?'success':row.outcome==='cancelled'?'neutral':'failure'}">${esc(label)}</span></td>
    <td class="log-source-cell"><strong title="${esc(row.provider)}">${esc(row.provider)}</strong><small class="usage-client-name">${clientIcon(row.client)}${esc(clientNames[row.client]||row.client)}</small></td>
-   <td class="log-model-cell"><span class="log-model-badge" title="${esc(row.model)}">${esc(row.model)}</span>${drops.map(text=>`<small class="log-effort effort-drop">${esc(text)}</small>`).join('')}</td>
+   <td class="log-model-cell"><span class="log-model-badge" title="${esc(row.model)}">${esc(row.model)}</span><small class="log-effort${effort.drop?' effort-drop':''}" title="${esc(effort.title)}">${esc(effort.text)}</small></td>
    <td><span class="log-stream-kind ${row.streaming?'is-stream':''}">${row.streaming?'流式':'非流式'}</span><small>${esc({responses:'Responses',messages:'Messages','chat/completions':'Chat',chat:'Chat'}[row.endpoint]||row.endpoint||'—')}</small></td>
    <td class="log-tokens" title="输入 ${number(row.inputTokens)} / 输出 ${number(row.outputTokens)} / 缓存读取 ${number(row.cacheReadTokens)} / 缓存写入 ${number(row.cacheWriteTokens)} / 推理 ${number(row.reasoningTokens)}"><strong>${number(row.totalTokens)}</strong><small>↑ ${number(row.inputTokens)}　↓ ${number(row.outputTokens)}</small></td>
    <td><div class="log-duration-pair" title="本地观测：首字为首个内容，耗时截至终止事件（非流式截至响应结束）；含网络等待，可能与上游内部计时不同"><span>首字 <b>${duration(row.firstTokenMs)}</b></span><span>耗时 <b>${duration(row.durationMs)}</b></span></div></td>
