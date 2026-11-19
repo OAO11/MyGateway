@@ -8,6 +8,39 @@ import (
 	"testing"
 )
 
+func TestEmptyDiscoveryRetainsPinnedDefaultAndLegacySelection(t *testing.T) {
+	b := responseFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" {
+			t.Error("unexpected generation")
+		}
+		fmt.Fprint(w, `{"data":[]}`)
+	})
+	s := b.Store.Snapshot()
+	p := s.Providers[0]
+	p.Models[0].CatalogSeen = true
+	p.Models = append(p.Models, Model{ID: "manual", Listed: true, Pinned: true}, Model{ID: "legacy", Listed: true}, Model{ID: "stale", CatalogSeen: true})
+	for i, m := range p.Models {
+		var err error
+		p.Models[i], err = NormalizeModel(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	in := mapOf(p)
+	out, e := b.Invoke(t.Context(), "discover", in)
+	if e != nil {
+		t.Fatal(e)
+	}
+	models := object(out)["models"].([]Model)
+	got := map[string]bool{}
+	for _, m := range models {
+		got[m.ID] = m.Missing
+	}
+	if len(got) != 3 || !got["manual"] || !got["legacy"] || !got["fixture-model"] {
+		t.Fatal("wrong empty catalog", got)
+	}
+}
+
 func TestModelDiscoveryRefreshesUpstreamAndPreservesConfiguration(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

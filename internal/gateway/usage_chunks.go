@@ -160,15 +160,42 @@ func (u *UsageDB) chunk(c *usageChunk, create bool) (*sql.DB, error) {
 	if e = db.QueryRow("PRAGMA user_version").Scan(&version); e != nil || version > 1 {
 		return fail(errors.New("日志分片版本无效"))
 	}
-	if !create && version != 1 {
+	if !create && version < 1 {
 		return fail(errors.New("日志分片格式无效"))
 	}
 	if _, e = db.Exec("PRAGMA busy_timeout=5000;PRAGMA journal_mode=WAL;PRAGMA synchronous=FULL;PRAGMA journal_size_limit=8388608;PRAGMA wal_autocheckpoint=512;"); e != nil {
 		return fail(e)
 	}
-	if create {
+	if create && version == 0 {
 		if _, e = db.Exec("PRAGMA auto_vacuum=INCREMENTAL;" + chunkSchema + "PRAGMA user_version=1;"); e != nil {
 			return fail(e)
+		}
+	}
+	// Nullable additions are compatible with 0.4.62's explicit column lists. Keep
+	// user_version=1 so rolling the executable back can still open and append logs.
+	var hasRouteColumns bool
+	if e = db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('usage_requests') WHERE name='routeId')").Scan(&hasRouteColumns); e != nil {
+		return fail(e)
+	}
+	if !hasRouteColumns {
+		tx, err := db.Begin()
+		if err != nil {
+			return fail(err)
+		}
+		for _, col := range strings.Split(routeColumns, ",") {
+			if _, err = tx.Exec("ALTER TABLE usage_requests ADD COLUMN " + col + " TEXT"); err != nil {
+				break
+			}
+		}
+		if err == nil {
+			_, err = tx.Exec("CREATE INDEX usage_real_route ON usage_requests(client,routeId,keyId,upstreamModel,endpoint,startedAt DESC,seq DESC) WHERE routeId IS NOT NULL AND COALESCE(requestSource,'')!='route-test'")
+		}
+		if err != nil {
+			tx.Rollback()
+			return fail(err)
+		}
+		if err = tx.Commit(); err != nil {
+			return fail(err)
 		}
 	}
 	if len(u.order) >= 4 {
@@ -308,7 +335,7 @@ func (u *UsageDB) Record(input M) (err error) {
 			row[k] = v
 		}
 	}
-	for _, key := range []string{"provider", "model", "endpoint", "errorMessage", "usageNote", "upstreamRequestId", "reasoningEffort"} {
+	for _, key := range []string{"provider", "model", "endpoint", "errorMessage", "usageNote", "upstreamRequestId", "reasoningEffort", "clientModel", "upstreamModel", "routeId", "providerName", "keyId", "keyLabel"} {
 		if v := str(row[key]); len(v) > 8192 {
 			row[key] = v[:8192]
 		}

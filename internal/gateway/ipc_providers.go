@@ -135,6 +135,30 @@ func (b *Backend) invokeProviders(ctx context.Context, method string, payload an
 			return nil, e
 		}
 		result := M{"lastDiscovery": Now()}
+		// Old releases did not distinguish manual entries. Preserve selected entries of unknown origin.
+		keysForRoute := routeKeys(p)
+		seenModels := map[string]bool{}
+		for _, m := range models {
+			seenModels[m.ID] = true
+		}
+		for _, m := range p.Models {
+			if seenModels[m.ID] {
+				continue
+			}
+			protect := m.Pinned || m.Listed && !m.CatalogSeen
+			for _, k := range keysForRoute {
+				rid := keyRouteID(p, m, k)
+				for _, c := range state.Clients {
+					if c.DefaultModel == rid {
+						protect = true
+					}
+				}
+			}
+			if protect {
+				m.Missing = true
+				models = append(models, m)
+			}
+		}
 		if len(failures) > 0 {
 			// A failed key may be the only one serving some local models, so absence from
 			// the surviving catalogues proves nothing: keep them as they were.

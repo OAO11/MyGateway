@@ -7,14 +7,36 @@ import (
 
 func (b *Backend) invokeClients(ctx context.Context, method string, payload any, input M) (any, error) {
 	switch method {
+	case "routeInfo", "testRoute":
+		return b.routeCheck(ctx, input, method == "testRoute")
+	case "routingPreset":
+		return b.routingPreset(ctx, input)
+	case "previewClient":
+		p, e := b.draftPlan(input)
+		if e != nil {
+			return nil, e
+		}
+		changes := []string{}
+		if p != nil {
+			changes = p.Changes
+		}
+		return M{"changes": changes}, nil
 	case "setClient":
+		prepared, cancelled, err := b.prepareClientSave(ctx, input)
+		if err != nil {
+			return nil, err
+		}
+		if cancelled {
+			return M{"cancelled": true}, nil
+		}
+		ctx = prepared
 		if e := b.setClient(input); e != nil {
 			return nil, e
 		}
 		b.emit()
 		return M{"autoSync": b.autoSync(ctx, []string{str(input["client"])})}, nil
 	case "sync":
-		return b.syncClientWithPolicy(ctx, str(payload), false, true)
+		return b.syncClientWithPolicy(ctx, str(payload), false, false)
 	case "restore":
 		return b.syncClient(ctx, str(payload), true)
 	case "refreshClients":

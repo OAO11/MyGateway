@@ -188,7 +188,19 @@ jobs:
           $startup = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
           New-Item -Path $startup -Force | Out-Null
           Set-ItemProperty -LiteralPath $startup -Name MyGatewayGo -Value ('"' + (Join-Path $install 'MyGateway.exe') + '" --hidden')
-          $uninstaller = Start-Process -FilePath (Join-Path $install 'Uninstall.exe') -ArgumentList '/S' -WindowStyle Hidden -PassThru
+
+          $keptHashes = @{}
+          foreach ($sentinel in $dataHashes.Keys) { $keptHashes[$sentinel] = (Get-FileHash -LiteralPath $sentinel -Algorithm SHA256).Hash }
+          $keep = Start-Process -FilePath (Join-Path $install 'Uninstall.exe') -ArgumentList @('/S') -WindowStyle Hidden -PassThru
+          if (-not $keep.WaitForExit(60000) -or $keep.ExitCode -ne 0) { throw 'Keep-data uninstall failed' }
+          $deadline = [DateTime]::UtcNow.AddSeconds(120)
+          while ((Test-Path -LiteralPath (Join-Path $install 'Uninstall.exe')) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 250 }
+          if ((Test-Path -LiteralPath (Join-Path $install 'MyGateway.exe')) -or (Test-Path -LiteralPath (Join-Path $install 'Uninstall.exe')) -or (Test-Path -LiteralPath $registration)) { throw 'Keep-data uninstall left program files or registration' }
+          foreach ($sentinel in $keptHashes.Keys) {
+            if ((Get-FileHash -LiteralPath $sentinel -Algorithm SHA256).Hash -ne $keptHashes[$sentinel]) { throw 'Keep-data uninstall changed a data file' }
+          }
+          Install-And-Check
+          $uninstaller = Start-Process -FilePath (Join-Path $install 'Uninstall.exe') -ArgumentList @('/S','/PURGEDATA') -WindowStyle Hidden -PassThru
           if (-not $uninstaller.WaitForExit(60000)) { throw 'Silent uninstall timed out' }
           $deadline = [DateTime]::UtcNow.AddSeconds(120)
           while ((Test-Path -LiteralPath $install) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 250 }
@@ -210,10 +222,10 @@ jobs:
           $notes = @(
             '## Changes',
             '',
-            '- Reject ambiguous provider/key routes, avoid replaying POSTs after ambiguous network failures, and respect per-request script retry limits.',
-            '- Recover interrupted configuration writes without overwriting unrelated edits; changing a paused gateway port no longer resumes it.',
-            '- Wait for application readiness before committing a Windows update or removing the old executable.',
-            '- Cache redacted snapshots, isolate usage readers from writers, and batch script logs with 30-day / 20,000-row retention.',
+            '- Reconcile reported usage by provider and key; drill into incomplete records and export a redacted CSV.',
+            '- Inspect a fixed route, optionally send one billed test, preview client changes and protect pinned/default models.',
+            '- Save routing presets, migrate using a password-encrypted archive, and keep data when uninstalling.',
+            '- Install the full Setup over the original directory to upgrade the uninstaller. The program-only ZIP does not replace older uninstallers, which delete user data.',
             '',
             "Use Settings > Application updates to install v$version, or install the full Setup. Providers, scripts, usage statistics and logs are preserved.",
             'Assets: Windows x64 Setup, program update ZIP, latest.json and SHA256SUMS.txt.'

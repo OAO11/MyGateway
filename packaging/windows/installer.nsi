@@ -5,7 +5,7 @@ Unicode true
 !include "x64.nsh"
 !include "..\..\build\cache\webview2-payload.nsh"
 !ifndef VERSION
- !define VERSION "0.4.62"
+ !define VERSION "0.4.63"
 !endif
 !define PRODUCT "My Gateway"
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MyGatewayGo"
@@ -30,12 +30,12 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "My Gateway contributors"
 !define MUI_FINISHPAGE_RUN_NOTCHECKED
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "..\..\LICENSE"
-!define MUI_DIRECTORYPAGE_TEXT_TOP "程序、运行库、SQLite 数据库和缓存将保存在此目录。请选择有写入权限的目录，例如 D:\Apps\MyGateway。卸载将永久删除此目录内的全部程序和数据。"
+!define MUI_DIRECTORYPAGE_TEXT_TOP "程序、运行库、SQLite 数据库和缓存将保存在此目录。请选择有写入权限的独立文件夹，例如 D:\Apps\MyGateway。卸载时可保留 data。"
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE ValidateInstallDirectory
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
-!define MUI_UNCONFIRMPAGE_TEXT_TOP "卸载将永久删除安装目录内的全部文件，包括供应商配置、API Key、数据库、日志、脚本和缓存。此操作无法恢复。"
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "卸载程序和运行库。下一步可选择保留供应商、Key、用量和脚本数据。"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "SimpChinese"
@@ -43,6 +43,7 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "My Gateway contributors"
 Var VerifyMode
 Var RegisterMode
 Var CleanupFailed
+Var KeepData
 
 ; Both installation and removal require a dedicated, non-system directory.
 !macro CheckInstallDirectory failure
@@ -208,6 +209,10 @@ Function un.RemoveContents
     Goto remove_next
    ${EndIf}
    ${If} $0 == "$INSTDIR"
+    ${If} $KeepData == "1"
+    ${AndIf} $2 == "data"
+     Goto remove_next
+    ${EndIf}
     ${If} $2 == "mygateway-go.install"
     ${OrIf} $2 == "Uninstall.exe"
      Goto remove_next
@@ -257,6 +262,20 @@ Section "Uninstall"
   Goto invalid_install
  ${EndIf}
  ReadINIStr $RegisterMode "$INSTDIR\mygateway-go.install" "Install" "Registered"
+ StrCpy $KeepData "1"
+ ${GetParameters} $0
+ ClearErrors
+ ${GetOptions} $0 "/PURGEDATA" $1
+ ${IfNot} ${Errors}
+  StrCpy $KeepData "0"
+ ${Else}
+  IfSilent keep_choice_done
+  MessageBox MB_YESNOCANCEL|MB_ICONQUESTION|MB_DEFBUTTON1 "保留 data 中的供应商、密钥、日志和脚本以供重装？$\r$\n选择“否”将永久清除全部数据。" IDYES keep_choice_done IDNO purge_choice
+  Abort
+  purge_choice:
+  StrCpy $KeepData "0"
+  keep_choice_done:
+ ${EndIf}
  SetOutPath "$TEMP"
  ClearErrors
  Delete "$INSTDIR\MyGateway.exe"
@@ -290,8 +309,12 @@ Section "Uninstall"
   ${EndIf}
  ${EndIf}
  ClearErrors
- Delete "$INSTDIR\mygateway-go.install"
  Delete "$INSTDIR\Uninstall.exe"
+ ${If} $KeepData == "1"
+  ; Keep the verified directory marker so Setup can safely reclaim this exact directory.
+  Goto uninstall_done
+ ${EndIf}
+ Delete "$INSTDIR\mygateway-go.install"
  RMDir "$INSTDIR"
  ${If} ${Errors}
   MessageBox MB_ICONSTOP "安装目录未能完全删除，请关闭占用文件的程序后重试。" /SD IDOK

@@ -47,6 +47,16 @@ test('usage status filters contain only result categories regardless of recorded
  assert.deepEqual([...statuses.matchAll(/<option value="([^"]+)"[^>]*>([^<]+)<\/option>/g)].map(([,value,label])=>[value,label]),[['all','全部状态'],['success','成功'],['errors','错误'],['failed','失败'],['cancelled','已取消']]);
 });
 
+test('provider drill-down and export preserve snapshot, model, date and return context',async()=>{
+ const {view,requests}=fixture(response);
+ const click=(action,props={})=>view.handle({closest:()=>({dataset:{usageAction:action,...props}})});
+ await view.change({id:'usage-range',value:'yesterday'});await view.change({id:'usage-model',value:'model-x'});await click('tab',{usageTab:'models'});
+ await click('keys',{provider:'alpha',model:'model-x'});assert.equal(requests.at(-1).payload.tab,'keys');
+ await click('key-requests',{provider:'alpha',key:'ka'});await click('export');
+ const exported=requests.at(-1);assert.equal(exported.method,'exportUsage');assert.deepEqual([exported.payload.range,exported.payload.model,exported.payload.keyId,exported.payload.snapshot],['yesterday','model-x','ka',1]);
+ await click('clear-key');assert.equal(requests.at(-1).payload.tab,'keys');await click('clear-key');assert.deepEqual([requests.at(-1).payload.tab,requests.at(-1).payload.provider,requests.at(-1).payload.model],['models','all','model-x']);
+});
+
 test('usage submits every result category and resets obsolete HTTP selections',async()=>{
  const {view,requests}=fixture(response);
  for(const status of ['success','errors','failed','cancelled','all','200','404']){

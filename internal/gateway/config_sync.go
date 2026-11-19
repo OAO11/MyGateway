@@ -36,6 +36,7 @@ type ConfigPlan struct {
 	Restoring   bool
 	Files       []ConfigFile
 	Conflicts   []M
+	Changes     []string
 	Token       string
 	JournalHash string
 }
@@ -471,8 +472,10 @@ func (s *ConfigSync) Plan(client string, state State, restoring bool) (*ConfigPl
 			if valid {
 				continue
 			}
+			change := configChangeSummary(s.Paths[key], keys, c, d)
+			plan.Changes = append(plan.Changes, change)
 			if prior && !sameConfig(c, b, format) {
-				plan.Conflicts = append(plan.Conflicts, M{"file": s.Paths[key], "field": strings.Join(keys, "."), "reason": "受管字段已被外部修改"})
+				plan.Conflicts = append(plan.Conflicts, M{"file": s.Paths[key], "field": strings.Join(keys, "."), "reason": "受管字段已被外部修改", "summary": change})
 			}
 			edits = append(edits, configEdit{keys, d})
 		}

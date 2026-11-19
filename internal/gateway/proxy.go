@@ -226,6 +226,10 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	secrets := []string{state.GatewayToken}
 	parser := NewParser(protocol, "")
 	continuationRecovered := false
+	probe, _ := req.Context().Value(routeProbeContext{}).(*routeProbeResult)
+	if probe != nil {
+		row["requestSource"] = "route-test"
+	}
 	defer func() {
 		ms := float64(time.Since(started).Microseconds()) / 1000
 		for k, v := range parser.Finish(ms) {
@@ -267,6 +271,15 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			row["usageNote"] = note + "responses_history_recovered"
 		}
 		if endpoint != "messages/count_tokens" {
+			if probe != nil {
+				probe.OK = row["outcome"] == "success" && (parser.Generated || parser.SSE && parser.FirstToken != nil) && !parser.StreamError
+				probe.Status = integer(row["status"])
+				probe.RequestID = str(row["id"])
+				if !probe.OK && row["outcome"] == "success" {
+					row["outcome"] = "stream_error"
+					row["errorMessage"] = "未取得所选协议的有效生成响应"
+				}
+			}
 			_ = g.usage.Record(row)
 			if g.OnChange != nil {
 				g.OnChange()
@@ -298,6 +311,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	row["model"] = str(body["model"])
+	row["clientModel"] = row["model"]
 	if body["stream"] == true {
 		row["streaming"] = 1
 	}
@@ -308,6 +322,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	}
 	p := route.Provider
 	row["providerId"] = p.ID
+	row["providerName"], row["keyId"], row["keyLabel"] = p.Name, route.KeyID, routeKeys(p)[route.KeyIndex].Label
+	row["upstreamModel"], row["routeId"] = route.Model.RequestModel, route.ID
 	row["provider"] = keyRouteLabel(p, routeKeys(p)[route.KeyIndex])
 	row["model"] = route.Model.ID
 	scripted := g.Scripts != nil && g.Scripts.Bound(p.ID)
@@ -355,6 +371,9 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	var budget *scriptAttemptBudget
 	if scripted {
 		budget = &scriptAttemptBudget{}
+		if probe != nil {
+			budget.configure(1)
+		}
 		ctx = context.WithValue(ctx, scriptBudgetContext{}, budget)
 	}
 	defer cancel()
@@ -391,7 +410,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 				row["outcome"] = "cancelled"
 				return
 			}
-			if !scripted && attempt < upstreamMaxRetries && retryableUpstreamError(e) {
+			if probe == nil && !scripted && attempt < upstreamMaxRetries && retryableUpstreamError(e) {
 				if waitForUpstreamRetry(ctx, upstreamRetryDelay(nil, attempt, time.Now())) {
 					continue
 				}
@@ -407,7 +426,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			reject(502, "上游连接失败："+SanitizeError(e.Error(), secrets...))
 			return
 		}
-		if !scripted && retryableUpstreamStatus(res.StatusCode) && attempt < upstreamRetryLimit(res.StatusCode) {
+		if probe == nil && !scripted && retryableUpstreamStatus(res.StatusCode) && attempt < upstreamRetryLimit(res.StatusCode) {
 			delay := upstreamRetryDelay(res, attempt, time.Now())
 			_ = res.Body.Close()
 			release()
@@ -470,6 +489,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		row["outcome"] = "http_error"
 	}
 	parser = NewParser(protocol, res.Header.Get("Content-Type"), secrets...)
+	parser.checkGeneration = probe != nil
 	if protocol == "responses" && res.StatusCode >= 200 && res.StatusCode < 300 {
 		g.captureResponseReplay(parser, body, scope)
 	}
@@ -604,6 +624,7 @@ func MergeDiscovered(old []Model, items []any) ([]Model, error) {
 			return nil, e
 		}
 		m.Missing = false
+		m.CatalogSeen = true
 		for _, field := range limitFields {
 			if slices.Contains([]string{"manual", "unknown"}, m.LimitSources[field]) {
 				continue

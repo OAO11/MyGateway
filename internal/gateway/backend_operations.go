@@ -25,63 +25,69 @@ func (b *Backend) setClient(input M) error {
 		return errors.New("客户端接入模式无效")
 	}
 	return b.Store.Update(func(s *State) error {
-		prior := s.Clients[id]
-		validProviders := map[string]bool{}
-		available := map[string]bool{}
-		for _, p := range s.Providers {
-			validProviders[p.ID] = true
-			if !p.Enabled {
-				continue
-			}
-			for _, m := range p.Models {
-				if m.Listed && slices.Contains(p.Protocols, ClientProtocol(id, p, m)) {
-					for _, k := range routeKeys(p) {
-						available[keyRouteID(p, m, k)] = true
-					}
-				}
-			}
+		if err := applyClientSelection(s, id, next, input["modelIds"] != nil); err != nil {
+			return err
 		}
-		if input["modelIds"] == nil {
-			next.ModelIDs = prior.ModelIDs
-		}
-		if len(next.ModelIDs) > 10000 {
-			return errors.New("最多选择 10000 个模型")
-		}
-		selected := []string{}
-		for _, mid := range next.ModelIDs {
-			if !available[mid] {
-				return errors.New("所选模型不存在、已停用或不支持此客户端协议")
-			}
-			if !slices.Contains(selected, mid) {
-				selected = append(selected, mid)
-			}
-		}
-		next.ModelIDs = selected
-		ids := []string{}
-		for _, pid := range next.ProviderIDs {
-			if validProviders[pid] && !slices.Contains(ids, pid) {
-				ids = append(ids, pid)
-			}
-		}
-		if id != "opencode" && prior.Mode == "direct" && next.Mode == "aggregate" {
-			active := next.ActiveProviderID
-			if active == "" {
-				active = prior.ActiveProviderID
-			}
-			for _, mid := range selected {
-				if strings.HasPrefix(mid, active+"/") && active != "" && !slices.Contains(ids, active) {
-					ids = append(ids, active)
-				}
-			}
-		}
-		next.ProviderIDs = ids
-		if !validProviders[next.ActiveProviderID] {
-			next.ActiveProviderID = ""
-		}
-		s.Clients[id] = next
 		MarkDirty(s, id)
 		return nil
 	})
+}
+func applyClientSelection(s *State, id string, next Client, modelsProvided bool) error {
+	prior := s.Clients[id]
+	validProviders := map[string]bool{}
+	available := map[string]bool{}
+	for _, p := range s.Providers {
+		validProviders[p.ID] = true
+		if !p.Enabled {
+			continue
+		}
+		for _, m := range p.Models {
+			if m.Listed && slices.Contains(p.Protocols, ClientProtocol(id, p, m)) {
+				for _, k := range routeKeys(p) {
+					available[keyRouteID(p, m, k)] = true
+				}
+			}
+		}
+	}
+	if !modelsProvided {
+		next.ModelIDs = prior.ModelIDs
+	}
+	if len(next.ModelIDs) > 10000 {
+		return errors.New("最多选择 10000 个模型")
+	}
+	selected := []string{}
+	for _, mid := range next.ModelIDs {
+		if !available[mid] {
+			return errors.New("所选模型不存在、已停用或不支持此客户端协议")
+		}
+		if !slices.Contains(selected, mid) {
+			selected = append(selected, mid)
+		}
+	}
+	next.ModelIDs = selected
+	ids := []string{}
+	for _, pid := range next.ProviderIDs {
+		if validProviders[pid] && !slices.Contains(ids, pid) {
+			ids = append(ids, pid)
+		}
+	}
+	if id != "opencode" && prior.Mode == "direct" && next.Mode == "aggregate" {
+		active := next.ActiveProviderID
+		if active == "" {
+			active = prior.ActiveProviderID
+		}
+		for _, mid := range selected {
+			if strings.HasPrefix(mid, active+"/") && active != "" && !slices.Contains(ids, active) {
+				ids = append(ids, active)
+			}
+		}
+	}
+	next.ProviderIDs = ids
+	if !validProviders[next.ActiveProviderID] {
+		next.ActiveProviderID = ""
+	}
+	s.Clients[id] = next
+	return nil
 }
 
 // Client versions are informational; any detected installation can sync its configuration.
@@ -128,20 +134,25 @@ func (b *Backend) syncClientWithPolicy(ctx context.Context, id string, restoring
 			requiresRestart = before["model_provider"] != "my_gateway" || before["model"] != after["model"] || before["model_catalog_json"] != nil || !sameConfig(getField(before, []string{"model_providers", "my_gateway"}), getField(after, []string{"model_providers", "my_gateway"}), "json")
 		}
 	}
-	force := automatic
-	if len(plan.Conflicts) > 0 && !automatic {
-		fields := []string{}
-		for _, conflict := range plan.Conflicts {
-			fields = append(fields, str(conflict["field"]))
+	force := false
+	if token, ok := ctx.Value(approvedPlanContext{}).(string); ok && token != plan.Token {
+		return nil, errors.New("预览后配置发生变化，请重新保存")
+	}
+	if len(plan.Conflicts) > 0 {
+		if token, _ := ctx.Value(approvedPlanContext{}).(string); token == plan.Token {
+			force = true
+		} else if automatic {
+			return nil, errors.New("受管字段已被其他工具修改；已保留文件，请在客户端页预览并同步")
+		} else {
+			ok, err := b.confirmConfigPlan(ctx, plan)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				return M{"client": id, "cancelled": true}, nil
+			}
+			force = true
 		}
-		answer, e := b.Prompts.Request(ctx, M{"kind": "config", "title": "确认合并客户端受管字段", "text": "以下字段已被客户端或其他工具修改。", "details": fields, "warning": "先加密备份当前文件，再更新受管字段。权限、MCP、hooks 等无关内容保留。", "confirmLabel": "备份并合并"}, nil)
-		if e != nil {
-			return nil, e
-		}
-		if answer.Cancelled {
-			return M{"client": id, "cancelled": true}, nil
-		}
-		force = true
 	}
 	current, e := b.Syncer.Plan(id, b.Store.Snapshot(), restoring)
 	if e != nil {

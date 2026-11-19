@@ -12,6 +12,7 @@ import (
 type UsageParser struct {
 	protocol                   string
 	SSE, Terminal, StreamError bool
+	checkGeneration, Generated bool // Only explicit diagnostics need to inspect generation output.
 	buffer                     []byte
 	data                       []string
 	event                      string
@@ -95,6 +96,48 @@ func (p *UsageParser) content(ms float64) {
 		p.FirstToken = ms
 	}
 }
+
+func generationContent(protocol, kind string, m M) bool {
+	switch protocol {
+	case "responses":
+		if kind == "response.completed" {
+			m = object(m["response"])
+		}
+		if m["object"] != "response" || m["status"] == "failed" || m["status"] == "incomplete" {
+			return false
+		}
+		for _, v := range arrayOf(m["output"]) {
+			item := object(v)
+			if item["type"] == "function_call" && str(item["name"]) != "" {
+				return true
+			}
+			for _, block := range arrayOf(item["content"]) {
+				b := object(block)
+				if str(b["text"]) != "" || str(b["refusal"]) != "" {
+					return true
+				}
+			}
+		}
+	case "messages":
+		if kind != "message" {
+			return false
+		}
+		for _, v := range arrayOf(m["content"]) {
+			b := object(v)
+			if str(b["text"]) != "" || str(b["thinking"]) != "" || b["type"] == "tool_use" && str(b["name"]) != "" {
+				return true
+			}
+		}
+	case "chat":
+		for _, v := range arrayOf(m["choices"]) {
+			msg := object(object(v)["message"])
+			if str(msg["content"]) != "" || str(msg["reasoning_content"]) != "" || str(msg["refusal"]) != "" || len(arrayOf(msg["tool_calls"])) > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
 func (p *UsageParser) payload(m M, ms float64) {
 	if p.onPayload != nil {
 		p.onPayload(m)
@@ -104,6 +147,9 @@ func (p *UsageParser) payload(m M, ms float64) {
 		kind = p.event
 	}
 	response := object(m["response"])
+	if p.checkGeneration && !p.Generated && generationContent(p.protocol, kind, m) {
+		p.Generated = true
+	}
 	if m["error"] != nil || response["error"] != nil || slices.Contains([]string{"error", "response.failed", "response.incomplete"}, kind) {
 		p.StreamError = true
 		p.ErrorMessage = errorText(m)

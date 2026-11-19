@@ -46,7 +46,7 @@ func TestAutoSyncSnapshotIdentifiesTheCurrentClient(t *testing.T) {
 	}
 }
 
-func TestSaveAndSyncBacksUpWithoutPromptAndPreservesUnmanagedFields(t *testing.T) {
+func TestSaveAndSyncConfirmsExternalChangesAndPreservesUnmanagedFields(t *testing.T) {
 	b := syncStatusBackend(t)
 	if _, err := b.Invoke(t.Context(), "setClient", syncStatusPayload("claude")); err != nil {
 		t.Fatal(err)
@@ -68,6 +68,14 @@ func TestSaveAndSyncBacksUpWithoutPromptAndPreservesUnmanagedFields(t *testing.T
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
+	b.Prompts.OnChange = func(v M) {
+		if v != nil && v["phase"] == "ready" {
+			go func() {
+				_ = b.Prompts.Answer(M{"id": v["id"], "presented": true})
+				_ = b.Prompts.Answer(M{"id": v["id"], "confirmed": true})
+			}()
+		}
+	}
 	result, err := b.Invoke(ctx, "setClient", syncStatusPayload("claude"))
 	if err != nil {
 		t.Fatal(err)

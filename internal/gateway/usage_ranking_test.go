@@ -25,6 +25,7 @@ func TestUsageQueryRanksKnownTokensAcrossChunksAndFilters(t *testing.T) {
 		{"id": "unknown", "client": "codex", "startedAt": feb, "providerId": "unknown", "provider": "Unknown", "model": "model-unknown", "usageState": "missing", "outcome": "success"},
 	}
 	for _, row := range rows {
+		row["providerName"] = row["provider"]
 		if err := db.Record(row); err != nil {
 			t.Fatal(err)
 		}

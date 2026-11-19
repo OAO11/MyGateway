@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -47,6 +48,8 @@ type Model struct {
 	UpstreamLimitFields    map[string]string `json:"upstreamLimitFields"`
 	CapabilitySource       string            `json:"capabilitySource"`
 	Missing                bool              `json:"missing"`
+	Pinned                 bool              `json:"pinned,omitempty"`
+	CatalogSeen            bool              `json:"catalogSeen,omitempty"`
 	OpenCodeProtocol       string            `json:"opencodeProtocol"`
 }
 type Provider struct {
@@ -84,17 +87,18 @@ type Theme struct {
 	Saturation int    `json:"saturation"`
 }
 type State struct {
-	Theme         Theme             `json:"theme"`
-	Network       NetworkSettings   `json:"network"`
-	AppUpdates    UpdateSettings    `json:"appUpdates"`
-	Version       int               `json:"version"`
-	Port          int               `json:"port"`
-	GatewayToken  string            `json:"gatewayToken"`
-	Providers     []Provider        `json:"providers"`
-	Clients       map[string]Client `json:"clients"`
-	SyncStatus    map[string]M      `json:"syncStatus"`
-	LaunchAtLogin bool              `json:"launchAtLogin"`
-	MenuOrder     []string          `json:"menuOrder"`
+	Theme          Theme                        `json:"theme"`
+	Network        NetworkSettings              `json:"network"`
+	AppUpdates     UpdateSettings               `json:"appUpdates"`
+	Version        int                          `json:"version"`
+	Port           int                          `json:"port"`
+	GatewayToken   string                       `json:"gatewayToken"`
+	Providers      []Provider                   `json:"providers"`
+	Clients        map[string]Client            `json:"clients"`
+	RoutingPresets map[string]map[string]Client `json:"routingPresets,omitempty"`
+	SyncStatus     map[string]M                 `json:"syncStatus"`
+	LaunchAtLogin  bool                         `json:"launchAtLogin"`
+	MenuOrder      []string                     `json:"menuOrder"`
 }
 
 var DefaultMenu = []string{"overview", "providers", "models", "clients", "statusline", "global-logs", "sessions", "scripts", "usage", "settings"}
@@ -343,6 +347,7 @@ func clonePublicValue(value any) any {
 
 func publicSnapshot(state State) M {
 	publicState := state
+	publicState.RoutingPresets = nil // The renderer only needs names, not up to 16 copies of every selection.
 	publicState.GatewayToken, publicState.AppUpdates.TokenCipher = "", ""
 	publicState.Providers = slices.Clone(state.Providers)
 	for i := range publicState.Providers {
@@ -350,6 +355,11 @@ func publicSnapshot(state State) M {
 		publicState.Providers[i].Secret, publicState.Providers[i].KeyCiphers = "", nil
 	}
 	m := mapOf(publicState)
+	names := []any{}
+	for _, name := range slices.Sorted(maps.Keys(state.RoutingPresets)) {
+		names = append(names, name)
+	}
+	m["routingPresetNames"] = names
 	delete(m, "gatewayToken")
 	updates := object(m["appUpdates"])
 	updates["hasToken"] = state.AppUpdates.TokenCipher != ""

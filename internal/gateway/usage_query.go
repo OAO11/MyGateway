@@ -39,7 +39,11 @@ func finishUsageAggregate(m M) M {
 	return summarize(m)
 }
 func (u *UsageDB) Query(in M) (M, error) {
+	return u.queryNamed(in, nil)
+}
+func (u *UsageDB) queryNamed(in M, names map[string]string) (M, error) {
 	q, e := parseUsage(in)
+	q.Names = names
 	if e != nil {
 		return nil, e
 	}
@@ -54,6 +58,13 @@ func (u *UsageDB) Query(in M) (M, error) {
 }
 
 func (u *usageReadView) query(q usageFilter) (M, error) {
+	// Legacy rows only have a combined display label. Never parse it as a key identity.
+	const nameExpr = "COALESCE(substr(MAX(CASE WHEN providerName IS NOT NULL THEN printf('%020d',seq)||providerName END),21),CASE WHEN providerId='' THEN '未路由' ELSE providerId END)"
+	name := func(row M, id, field string) {
+		if s := q.Names[str(row[id])]; s != "" {
+			row[field] = s
+		}
+	}
 	if q.Snapshot < 0 || q.Snapshot > u.next {
 		q.Snapshot = u.next
 	}
@@ -83,11 +94,12 @@ func (u *usageReadView) query(q usageFilter) (M, error) {
 			return nil, e
 		}
 		mergeUsageAggregate(summary, row)
-		providerRankRows, e := queryMaps(db, "SELECT providerId,substr(MAX(printf('%020d',seq)||provider),21) AS provider,MAX(seq) AS latestSeq,"+aggregate+" FROM usage_requests"+where+" GROUP BY providerId", args...)
+		providerRankRows, e := queryMaps(db, "SELECT providerId,"+nameExpr+" AS provider,MAX(seq) AS latestSeq,"+aggregate+" FROM usage_requests"+where+" GROUP BY providerId", args...)
 		if e != nil {
 			return nil, e
 		}
 		for _, r := range providerRankRows {
+			name(r, "providerId", "provider")
 			key := str(r["providerId"])
 			dst := providerRanks[key]
 			if dst == nil {
@@ -130,12 +142,20 @@ func (u *usageReadView) query(q usageFilter) (M, error) {
 				group += ",model"
 				model = "model,"
 			}
-			rows, e := queryMaps(db, "SELECT providerId,"+model+"substr(MAX(printf('%020d',seq)||provider),21) AS provider,MAX(seq) AS latestSeq,"+aggregate+",MAX(startedAt) AS lastAt FROM usage_requests"+where+" GROUP BY "+group, args...)
+			if q.Tab == "keys" {
+				group += ",COALESCE(keyId,'')"
+				model = "COALESCE(keyId,'') AS keyId,substr(MAX(printf('%020d',seq)||COALESCE(keyLabel,'')),21) AS keyLabel,"
+			}
+			rows, e := queryMaps(db, "SELECT providerId,"+model+nameExpr+" AS provider,MAX(seq) AS latestSeq,"+aggregate+",MAX(startedAt) AS lastAt FROM usage_requests"+where+" GROUP BY "+group, args...)
 			if e != nil {
 				return nil, e
 			}
 			for _, r := range rows {
+				name(r, "providerId", "provider")
 				key := str(r["providerId"])
+				if q.Tab == "keys" {
+					key += "\x00" + str(r["keyId"])
+				}
 				if q.Tab == "models" {
 					key += "\x00" + str(r["model"])
 				}
@@ -143,6 +163,9 @@ func (u *usageReadView) query(q usageFilter) (M, error) {
 				if dst == nil {
 					dst = M{"providerId": r["providerId"], "model": r["model"]}
 					groups[key] = dst
+				}
+				if q.Tab == "keys" && num(r["latestSeq"]) > num(dst["latestSeq"]) {
+					dst["keyId"], dst["keyLabel"] = r["keyId"], r["keyLabel"]
 				}
 				mergeUsageAggregate(dst, r)
 				dst["lastAt"] = max(num(dst["lastAt"]), num(r["lastAt"]))
@@ -152,11 +175,12 @@ func (u *usageReadView) query(q usageFilter) (M, error) {
 		if e != nil {
 			return nil, e
 		}
-		providers, e := queryMaps(db, "SELECT providerId AS id,substr(MAX(printf('%020d',seq)||provider),21) AS name,MAX(seq) AS seq FROM usage_requests"+op+" GROUP BY providerId", oa...)
+		providers, e := queryMaps(db, "SELECT providerId AS id,"+nameExpr+" AS name,MAX(seq) AS seq FROM usage_requests"+op+" GROUP BY providerId", oa...)
 		if e != nil {
 			return nil, e
 		}
 		for _, r := range providers {
+			name(r, "id", "name")
 			key := str(r["id"])
 			if num(r["seq"]) > num(providerOptions[key]["seq"]) {
 				providerOptions[key] = r
@@ -210,6 +234,9 @@ func (u *usageReadView) query(q usageFilter) (M, error) {
 			}
 			if n := strings.Compare(str(a["providerId"]), str(b["providerId"])); n != 0 {
 				return n
+			}
+			if q.Tab == "keys" {
+				return strings.Compare(str(a["keyId"]), str(b["keyId"]))
 			}
 			return strings.Compare(str(a["model"]), str(b["model"]))
 		})
@@ -420,6 +447,7 @@ func (u *usageReadView) requestPage(q usageFilter) ([]M, error) {
 		c.rows = c.rows[1:]
 		if n >= offset {
 			delete(r, "seq")
+			r["coverageReason"] = usageReason(r)
 			out = append(out, r)
 		}
 		if len(c.rows) == 0 {

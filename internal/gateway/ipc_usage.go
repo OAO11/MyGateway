@@ -9,7 +9,13 @@ import (
 func (b *Backend) invokeUsage(ctx context.Context, method string, payload any, input M) (any, error) {
 	switch method {
 	case "usageQuery":
-		return b.Usage.Query(input)
+		names := map[string]string{}
+		for _, p := range b.Store.routingSnapshot().Providers {
+			names[p.ID] = p.Name
+		}
+		return b.Usage.queryNamed(input, names)
+	case "exportUsage":
+		return b.exportUsage(ctx, input)
 	case "deleteGlobalLogs":
 		ids := stringsOf(payload)
 		if _, e := b.Usage.Delete(ids, false); e != nil {

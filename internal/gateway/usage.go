@@ -9,7 +9,8 @@ import (
 	"time"
 )
 
-const usageColumns = "id,startedAt,client,providerId,provider,model,endpoint,status,outcome,durationMs,firstTokenMs,streaming,inputTokens,newInputTokens,outputTokens,cacheReadTokens,cacheWriteTokens,reasoningTokens,totalTokens,usageState,usageNote,reasoningEffort,upstreamStatus,errorMessage,upstreamRequestId"
+const routeColumns = "providerName,keyId,keyLabel,clientModel,upstreamModel,routeId,requestSource"
+const usageColumns = "id,startedAt,client,providerId,provider,model,endpoint,status,outcome,durationMs,firstTokenMs,streaming,inputTokens,newInputTokens,outputTokens,cacheReadTokens,cacheWriteTokens,reasoningTokens,totalTokens,usageState,usageNote,reasoningEffort,upstreamStatus,errorMessage,upstreamRequestId," + routeColumns
 const aggregate = "COUNT(*) AS requests,SUM(CASE WHEN outcome='success' THEN 1 ELSE 0 END) AS succeeded,SUM(CASE WHEN outcome='success' THEN 0 ELSE 1 END) AS failed,COUNT(totalTokens) AS knownUsage,SUM(CASE WHEN usageState='partial' THEN 1 ELSE 0 END) AS partialUsage,SUM(CASE WHEN usageState='missing' THEN 1 ELSE 0 END) AS unknownUsage,SUM(totalTokens) AS totalTokens,SUM(inputTokens) AS inputTokens,SUM(newInputTokens) AS newInputTokens,SUM(outputTokens) AS outputTokens,SUM(cacheReadTokens) AS cacheReadTokens,SUM(cacheWriteTokens) AS cacheWriteTokens,COUNT(inputTokens) AS knownInput,COUNT(outputTokens) AS knownOutput,SUM(CASE WHEN cacheReadTokens IS NOT NULL AND inputTokens IS NOT NULL THEN cacheReadTokens END) AS comparableCache,SUM(CASE WHEN cacheReadTokens IS NOT NULL AND inputTokens IS NOT NULL THEN inputTokens END) AS comparableInput,COUNT(CASE WHEN cacheReadTokens IS NOT NULL AND inputTokens IS NOT NULL THEN 1 END) AS knownCache,COUNT(durationMs) AS knownDuration,COUNT(firstTokenMs) AS knownFirstToken,AVG(durationMs) AS avgDurationMs,AVG(firstTokenMs) AS avgFirstTokenMs"
 
 type queryer interface {
@@ -60,6 +61,8 @@ func first(db queryer, q string, args ...any) (M, error) {
 }
 
 type usageFilter struct {
+	Coverage, Key                                                                     string
+	Names                                                                             map[string]string
 	Range, Client, Provider, Model, Status, Search, RequestID, UpstreamRequestID, Tab string
 	Page, PageSize                                                                    int
 	Snapshot                                                                          int64
@@ -92,7 +95,11 @@ func parseUsage(in M) (usageFilter, error) {
 			return q, errors.New("快照无效")
 		}
 	}
-	if !validPaginationPageSize(q.PageSize) || q.Page < 1 || !slices.Contains([]string{"requests", "providers", "models"}, q.Tab) {
+	q.Coverage, q.Key = str(in["coverage"]), str(in["keyId"])
+	if !slices.Contains([]string{"", "all", "incomplete", "complete", "partial", "missing"}, q.Coverage) || len(q.Key) > 256 {
+		return q, errors.New("无效的用量或 Key 筛选")
+	}
+	if !validPaginationPageSize(q.PageSize) || q.Page < 1 || !slices.Contains([]string{"requests", "providers", "models", "keys"}, q.Tab) {
 		return q, errors.New("统计分页参数无效")
 	}
 	if q.Client != "all" && !slices.Contains(RoutingClients, q.Client) {
@@ -155,6 +162,23 @@ func (q usageFilter) where(dim bool) (string, []any) {
 	}
 	if dim && q.Model != "" && q.Model != "all" {
 		add("model=?", q.Model)
+	}
+	if dim && q.Key != "" {
+		if q.Key == "unknown" {
+			cs = append(cs, "COALESCE(keyId,'')=''")
+		} else {
+			add("keyId=?", q.Key)
+		}
+	}
+	if dim {
+		switch q.Coverage {
+		case "incomplete":
+			cs = append(cs, "totalTokens IS NULL")
+		case "complete":
+			cs = append(cs, "totalTokens IS NOT NULL")
+		case "missing", "partial":
+			add("usageState=?", q.Coverage)
+		}
 	}
 	if q.Search != "" {
 		v := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(q.Search) + "%"

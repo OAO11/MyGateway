@@ -64,7 +64,7 @@ export function createModelEditor({getDraft,getState=()=>null,readDraft,api,toas
   $('#picker-sync-status').hidden=!fetching;$('#picker-sync-status').textContent=fetching?'正在同步上游模型列表…':'';
   $('#picker-models').innerHTML=rows.length?rows.map(({m,i})=>{
    const meta=metadata(m),sources=limitSources(m),known=m.context1m||meta||['manual','upstream'].includes(sources.contextWindow);
-   const parts=[known?formatTokens(effectiveLimits(m).contextWindow):'上下文待确认',...(m.reasoningLevels.length||meta?.reasoning?['推理']:[]),...(m.inputModalities.includes('image')?['图片']:[])];
+   const parts=[...(m.missing?['本次目录未返回']:[]),...(m.pinned?['手动固定']:[]),known?formatTokens(effectiveLimits(m).contextWindow):'上下文待确认',...(m.reasoningLevels.length||meta?.reasoning?['推理']:[]),...(m.inputModalities.includes('image')?['图片']:[])];
    return `<label class="picker-model-row"><input type="checkbox" data-picker-model="${i}" ${fetching?'disabled':''} ${m.listed!==false?'checked':''}><span class="picker-model-name" title="${esc(m.id)}">${esc(m.id)}</span><span class="picker-model-caps" title="${esc(limitSourceInfo(m,'contextWindow').title)}">${parts.join(' · ')}</span><span class="picker-model-vendor">${esc(meta?.vendor||'未知')}</span></label>`;
   }).join(''):'<div class="picker-empty">没有匹配的模型</div>';
  }
@@ -102,7 +102,7 @@ export function createModelEditor({getDraft,getState=()=>null,readDraft,api,toas
  $('#picker-models').onchange=e=>{if((e.target as HTMLElement).dataset.pickerModel!==undefined){applySelected(draft().models[+(e.target as HTMLElement).dataset.pickerModel],(e.target as HTMLInputElement).checked);renderPicker();}};
  $('#picker-done').onclick=()=>closePicker(false);$('#picker-cancel').onclick=()=>closePicker(true);$('#picker-close').onclick=()=>closePicker(true);$('#model-picker-dialog').oncancel=e=>{e.preventDefault();closePicker(true);};
  $('#manual-toggle').onclick=()=>{$('#manual-model-area').hidden=!$('#manual-model-area').hidden;if(!$('#manual-model-area').hidden)$('#manual-model').focus();};
- $('#add-model').onclick=run(()=>{const id=$('#manual-model').value.trim();if(!id)return;let m=draft().models.find(m=>m.id===id);if(!m){m=normalize({id,clients:[],listed:true,opencodeProtocol:readDraft().protocols.includes('responses')?'responses':readDraft().protocols.includes('messages')?'messages':'chat'});draft().models.push(m);}applySelected(m,true);$('#manual-model').value='';$('#manual-model-area').hidden=true;render();});
+ $('#add-model').onclick=run(()=>{const id=$('#manual-model').value.trim();if(!id)return;let m=draft().models.find(m=>m.id===id);if(!m){m=normalize({id,pinned:true,clients:[],listed:true,opencodeProtocol:readDraft().protocols.includes('responses')?'responses':readDraft().protocols.includes('messages')?'messages':'chat'});draft().models.push(m);}m.pinned=true;applySelected(m,true);$('#manual-model').value='';$('#manual-model-area').hidden=true;render();});
  $('#model-list').addEventListener('input',e=>{
   const t=e.target as HTMLInputElement,field=t.dataset.field,i=Number(t.dataset.model);if(t.dataset.model===undefined)return;const m=draft().models[i];
   if(['displayName','requestModel'].includes(field)){m[field]=t.value;return;}
@@ -121,7 +121,7 @@ export function createModelEditor({getDraft,getState=()=>null,readDraft,api,toas
  $('#model-list').addEventListener('click',run(async e=>{
   const button=e.target.closest('button');if(!button)return;
   if(button.dataset.reasoningEditor!==undefined){e.preventDefault();reasoningEditor.open(button,+button.dataset.reasoningEditor);return;}
-  if(button.dataset.removeSelected!==undefined){const model=draft().models[+button.dataset.removeSelected];if(await confirmAction('移除模型「'+(model.displayName||model.id)+'」？','将从当前供应商的已选模型列表移除此模型，保存供应商后生效。不会删除上游模型；之后可在选择模型中重新勾选。','delete')){applySelected(model,false);redraw();}return;}
+  if(button.dataset.removeSelected!==undefined){const model=draft().models[+button.dataset.removeSelected];if(await confirmAction('移除模型「'+(model.displayName||model.id)+'」？','将从当前供应商的已选模型列表移除此模型，保存供应商后生效。不会删除上游模型；之后可在选择模型中重新勾选。','delete')){model.pinned=false;applySelected(model,false);redraw();}return;}
   if(button.dataset.advanced!==undefined){const i=+button.dataset.advanced;expanded.has(i)?expanded.delete(i):expanded.add(i);redraw();return;}
   const official=button.dataset.applyOfficial,relay=button.dataset.applyRelay;if(official===undefined&&relay===undefined)return;
   const i=+(official??relay),m=draft().models[i];

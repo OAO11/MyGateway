@@ -19,6 +19,10 @@ test('rejected save preserves configuration draft and expanded state',async()=>{
  const {events,deps}=fixture(Error('invalid model'));await assert.rejects(saveClientRouting('codex',deps),/invalid model/);assert.deepEqual(events,[['setClient',{client:'codex'}]]);
 });
 
+test('cancelling the external-edit confirmation keeps the draft and does not close the form',async()=>{
+ const {events,deps}=fixture({cancelled:true});await saveClientRouting('codex',deps);assert.deepEqual(events,[['setClient',{client:'codex'}]]);
+});
+
 test('successful save scrolls to the page top after refresh, errors preserve position',async()=>{
  for(const status of ['synced','error','cancelled']){const {events,deps}=fixture({autoSync:[{client:'codex',status}]});await saveClientRouting('codex',deps);if(status==='synced'){assert.ok(events.findIndex(e=>e[0]==='top')>events.findIndex(e=>e[0]==='refresh'));}else assert.ok(!events.some(e=>e[0]==='top'));}
 });
