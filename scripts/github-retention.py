@@ -101,7 +101,8 @@ def plan_cleanup(snapshot):
 
     deletions = []
     for release in snapshot["releases"]:
-        if release["id"] != latest["id"]:
+        # Local Windows uploads assets to a draft while the previous release is still latest.
+        if release["id"] != latest["id"] and not release.get("draft"):
             deletions.append(f"/releases/{release['id']}")
     for artifact in snapshot["artifacts"]:
         if (artifact.get("workflow_run") or {}).get("id") not in keep_runs:

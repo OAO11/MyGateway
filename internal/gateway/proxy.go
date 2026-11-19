@@ -280,6 +280,9 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 					row["errorMessage"] = "未取得所选协议的有效生成响应"
 				}
 			}
+			if row["outcome"] != "success" {
+				delete(row, "reportedReasoningEffort")
+			}
 			_ = g.usage.Record(row)
 			if g.OnChange != nil {
 				g.OnChange()
@@ -331,6 +334,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		reject(400, "请发送完整会话请求，当前不支持服务端 previous_response_id 续接")
 		return
 	}
+	row["requestedReasoningEffort"] = nilIfEmpty(knownEffort(ReasoningFromRequest(body, protocol)))
 	body["model"] = route.Model.RequestModel
 	if route.FixedEffort != "" {
 		applyFixedEffort(body, protocol, route.FixedEffort)
@@ -339,7 +343,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		reject(400, err.Error())
 		return
 	}
-	row["reasoningEffort"] = ReasoningFromRequest(body, protocol)
+	forwardEffort := ReasoningFromRequest(body, protocol)
 	if protocol == "chat" && body["stream"] == true {
 		options := object(body["stream_options"])
 		options["include_usage"] = true
@@ -426,6 +430,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			reject(502, "上游连接失败："+SanitizeError(e.Error(), secrets...))
 			return
 		}
+		// A returned HTTP response confirms that this hop received the prepared request.
+		row["reasoningEffort"] = forwardEffort
 		if probe == nil && !scripted && retryableUpstreamStatus(res.StatusCode) && attempt < upstreamRetryLimit(res.StatusCode) {
 			delay := upstreamRetryDelay(res, attempt, time.Now())
 			_ = res.Body.Close()
@@ -545,7 +551,10 @@ func ReasoningFromRequest(body M, protocol string) any {
 	}
 	t := object(body["thinking"])
 	if t["type"] == "enabled" {
-		return fmt.Sprintf("budget:%v", t["budget_tokens"])
+		// Budgets are numbers, not comparable effort levels or arbitrary client text.
+		if n, ok := t["budget_tokens"].(float64); ok && n > 0 && n <= 1e12 && n == float64(int64(n)) {
+			return fmt.Sprintf("budget:%d", int64(n))
+		}
 	}
 	return nil
 }

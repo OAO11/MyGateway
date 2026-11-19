@@ -34,6 +34,11 @@ def snapshot():
 
 
 class RetentionTests(unittest.TestCase):
+    def test_does_not_delete_an_in_progress_local_release(self):
+        data = snapshot()
+        data["releases"].append(dict(release(3, "0.4.26"), draft=True, assets=[]))
+        self.assertNotIn("/releases/3", retention.plan_cleanup(data)["delete"])
+
     def test_keeps_current_release_and_latest_run_per_workflow(self):
         plan = retention.plan_cleanup(snapshot())
         self.assertEqual(plan["keep_runs"], [20, 30, 40])

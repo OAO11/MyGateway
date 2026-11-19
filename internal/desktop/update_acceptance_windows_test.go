@@ -17,13 +17,13 @@ import (
 	"mygateway/internal/updatepack"
 )
 
-// This acceptance runs only on the release runner, against its real built EXE
+// This acceptance runs on the release machine, against its real built EXE
 // and ZIP. It executes the production extraction, Go launcher and PowerShell
 // transaction. Only the last UI launch is changed to --version for unattended CI.
 func TestProgramUpdateAcceptance(t *testing.T) {
 	archive, bin := os.Getenv("MYGATEWAY_UPDATE_ACCEPTANCE_PACKAGE"), os.Getenv("MYGATEWAY_UPDATE_ACCEPTANCE_BIN")
 	if archive == "" || bin == "" {
-		t.Skip("requires cloud-built application and update package")
+		t.Skip("requires a built Windows application and update package")
 	}
 	for _, mode := range []string{"success", "restart-failure", "early-exit", "replace-failure"} {
 		t.Run(mode, func(t *testing.T) {

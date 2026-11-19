@@ -23,7 +23,7 @@ func TestReasoningWireValueMatchesUsageForEveryLevel(t *testing.T) {
 				var body M
 				_ = json.NewDecoder(r.Body).Decode(&body)
 				received = str(ReasoningFromRequest(body, protocol))
-				io.WriteString(w, `{"id":"ok"}`)
+				io.WriteString(w, `{"id":"ok","reasoning":{"effort":"high"}}`)
 			}))
 			defer server.Close()
 			cipher, _ := b.Store.Encrypt("fixture-key")
@@ -73,6 +73,9 @@ func TestReasoningWireValueMatchesUsageForEveryLevel(t *testing.T) {
 				rows := result["rows"].([]M)
 				if len(rows) < 1 || rows[0]["reasoningEffort"] != want {
 					t.Fatalf("log differs from upstream: %v", rows)
+				}
+				if rows[0]["requestedReasoningEffort"] != nilIfEmpty(strings.ToLower(level)) || rows[0]["reportedReasoningEffort"] != "high" {
+					t.Fatalf("mixed up explicit request, default and response: %v", rows[0])
 				}
 			}
 		})

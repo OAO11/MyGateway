@@ -1,6 +1,7 @@
 import {MODEL_METADATA_SNAPSHOT}from'../data/model-metadata.ts';
 import {findOfficialModel}from'./official-models.ts';
-export const REASONING_LEVELS=['none','minimal','low','medium','high','xhigh','max','ultra'];
+import {REASONING_LEVELS} from './reasoning-levels.ts';
+export {REASONING_LEVELS};
 const indexed=new Map();for(const m of MODEL_METADATA_SNAPSHOT.models)if(!indexed.has(m.id.toLowerCase()))indexed.set(m.id.toLowerCase(),m);
 export function modelMetadata(id,officialModelId){
  const exact=String(id||'').toLowerCase().split('/').at(-1).replace(/\[1m\]$/i,'').replace(/^gpt(?=\d)/,'gpt-');

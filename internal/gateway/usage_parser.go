@@ -24,6 +24,8 @@ type UsageParser struct {
 	TerminalMs                 any
 	detected                   bool
 	Note, ErrorMessage         string
+	reportedEffort             string
+	effortPriority             int
 	secrets                    []string
 	onPayload                  func(M)
 }
@@ -162,6 +164,9 @@ func (p *UsageParser) payload(m M, ms float64) {
 		if p.TerminalMs == nil {
 			p.TerminalMs = ms
 		}
+	}
+	if !p.StreamError {
+		p.observeEffort(m, kind)
 	}
 	switch p.protocol {
 	case "responses":
@@ -385,7 +390,11 @@ func (p *UsageParser) Finish(ms float64) M {
 			p.Note = "incomplete_stream"
 		}
 	}
-	return M{"durationMs": p.TerminalMs, "inputTokens": input, "newInputTokens": added, "outputTokens": output, "cacheReadTokens": read, "cacheWriteTokens": write, "reasoningTokens": v["reasoning"], "totalTokens": total, "firstTokenMs": p.FirstToken, "usageState": state, "usageNote": nilIfEmpty(p.Note)}
+	result := M{"durationMs": p.TerminalMs, "inputTokens": input, "newInputTokens": added, "outputTokens": output, "cacheReadTokens": read, "cacheWriteTokens": write, "reasoningTokens": v["reasoning"], "totalTokens": total, "firstTokenMs": p.FirstToken, "usageState": state, "usageNote": nilIfEmpty(p.Note)}
+	if !p.StreamError && (!p.SSE || p.Terminal) && p.reportedEffort != "" {
+		result["reportedReasoningEffort"] = p.reportedEffort
+	}
+	return result
 }
 func nilIfEmpty(s string) any {
 	if s == "" {

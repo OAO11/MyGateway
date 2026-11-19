@@ -173,22 +173,23 @@ func (u *UsageDB) chunk(c *usageChunk, create bool) (*sql.DB, error) {
 	}
 	// Nullable additions are compatible with 0.4.62's explicit column lists. Keep
 	// user_version=1 so rolling the executable back can still open and append logs.
-	var hasRouteColumns bool
-	if e = db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('usage_requests') WHERE name='routeId')").Scan(&hasRouteColumns); e != nil {
+	cols, e := tableColumns(db, "usage_requests")
+	if e != nil {
 		return fail(e)
 	}
-	if !hasRouteColumns {
+	missing := slices.DeleteFunc(strings.Split(routeColumns+","+effortColumns, ","), func(c string) bool { return slices.Contains(cols, c) })
+	if len(missing) != 0 {
 		tx, err := db.Begin()
 		if err != nil {
 			return fail(err)
 		}
-		for _, col := range strings.Split(routeColumns, ",") {
+		for _, col := range missing {
 			if _, err = tx.Exec("ALTER TABLE usage_requests ADD COLUMN " + col + " TEXT"); err != nil {
 				break
 			}
 		}
-		if err == nil {
-			_, err = tx.Exec("CREATE INDEX usage_real_route ON usage_requests(client,routeId,keyId,upstreamModel,endpoint,startedAt DESC,seq DESC) WHERE routeId IS NOT NULL AND COALESCE(requestSource,'')!='route-test'")
+		if err == nil && slices.Contains(missing, "routeId") {
+			_, err = tx.Exec("CREATE INDEX IF NOT EXISTS usage_real_route ON usage_requests(client,routeId,keyId,upstreamModel,endpoint,startedAt DESC,seq DESC) WHERE routeId IS NOT NULL AND COALESCE(requestSource,'')!='route-test'")
 		}
 		if err != nil {
 			tx.Rollback()
@@ -304,6 +305,9 @@ func (u *UsageDB) Record(input M) (err error) {
 		return errors.New("日志数据库已关闭")
 	}
 	row := copyOf(input)
+	for _, key := range []string{"requestedReasoningEffort", "reportedReasoningEffort"} {
+		row[key] = nilIfEmpty(knownEffort(row[key]))
+	}
 	if str(row["id"]) == "" || len(str(row["id"])) > 256 || !slices.Contains(RoutingClients, str(row["client"])) || num(row["startedAt"]) <= 0 {
 		return errors.New("无效请求记录")
 	}

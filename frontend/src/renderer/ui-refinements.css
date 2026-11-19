@@ -305,6 +305,7 @@ body[data-page='global-logs'] .global-log-selection .danger { margin-left:auto; 
 body[data-page='usage'] .usage-chart-svg .usage-chart-hit,body[data-page='usage'] .usage-chart-svg .usage-chart-hit:hover { fill:transparent; }
 
 body[data-page='global-logs'] .log-model-cell .log-effort { text-align:left; padding:0 8px; border:0; }
+body[data-page='global-logs'] .log-model-cell .effort-drop { color:#955318; white-space:normal; overflow-wrap:anywhere; line-height:1.4; }
 
 body[data-page] .pagination-bar { display:flex; flex:0 0 auto; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; min-height:58px; padding:10px 14px; border:0; border-top:1px solid #e5eaf1; border-radius:0; background:#fafbfd; color:#7b8ba0; font-size:12px; }
 body[data-page] .pagination-summary { margin:0; white-space:nowrap; }

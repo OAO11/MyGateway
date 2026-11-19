@@ -2,7 +2,7 @@ name: Repository Retention
 
 on:
   workflow_run:
-    workflows: ['Validate', 'Windows Setup Release']
+    workflows: ['Validate']
     types: [completed]
   release:
     types: [published]

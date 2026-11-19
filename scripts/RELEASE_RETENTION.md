@@ -4,9 +4,9 @@
 
 Actions 每个工作流仅保留最新一条运行记录；旧运行记录及其构建附件删除。正在运行或排队的构建结束后再清理。构建缓存仅保留最新一份 Go 缓存和最新一份 npm 缓存；同一缓存存在主分支/版本标签副本时保留主分支副本。旧标签和 PR 缓存删除。
 
-`Repository Retention` 在 Validate、Windows Setup Release 完成或正式发布后自动执行，也可以手动运行。清理只执行主分支脚本，不执行 PR 内容。只有最新正式版的四个附件完整时才会删除旧发布。
+`Repository Retention` 在 Validate 完成或正式发布后自动执行，也可以手动运行。清理只执行主分支脚本，不执行 PR 内容。只有最新正式版的四个附件完整时才删除旧正式发布；正在上传的草稿不会被清理。
 
-发布工作流从当时最新 Release 下载前一版程序包进行升级、重启、回滚和数据保留测试。新版本构建、验收与发布成功后才清理上一版，因此不能再把前一版本号写死在工作流中。
+在本地 Windows 运行 `./scripts/build.ps1 -Setup`，从当时最新正式 Release 下载前版程序包验证升级、重启、回滚和数据保留。将四个附件传到同一草稿，核对远端大小和 SHA-256，再正式发布并确认 Latest 指向新版。最后清理旧 Release、Actions 和本地构建产物。标签不触发 GitHub 打包。
 
 本地预览：`python scripts/github-retention.py`；执行：`python scripts/github-retention.py --apply`。凭据从 GH_TOKEN/GITHUB_TOKEN 环境变量读取，不写入日志或仓库。需要 Contents write 和 Actions write 权限。
 

@@ -6,6 +6,70 @@ import (
 	"strings"
 )
 
+// Only bounded, comparable level names belong in the evidence fields. Never log
+// arbitrary provider strings, token budgets, generated text or configured defaults as client intent.
+func knownEffort(v any) string {
+	s, ok := v.(string)
+	if !ok || len(s) > 32 {
+		return ""
+	}
+	s = strings.ToLower(strings.TrimSpace(s))
+	if slices.Contains(reasoningLevels, s) {
+		return s
+	}
+	return ""
+}
+
+// Inspect response metadata only, not output, deltas, usage or echoed errors.
+// A final event supersedes provisional metadata; conflicting peers are inconclusive.
+func (p *UsageParser) observeEffort(m M, kind string) {
+	scope := m
+	priority := 1
+	switch p.protocol {
+	case "responses":
+		if p.SSE && kind != "" && kind != "response.created" && kind != "response.in_progress" && kind != "response.completed" {
+			return
+		}
+		if nested, ok := m["response"].(M); ok {
+			scope = nested
+		}
+		if kind == "response.completed" {
+			priority = 2
+		}
+	case "messages":
+		if p.SSE && kind != "message_start" && kind != "message_delta" && kind != "message_stop" {
+			return
+		}
+		if kind == "message_start" {
+			scope = object(m["message"])
+		}
+		if kind == "message_stop" {
+			priority = 2
+		}
+	case "chat":
+	default:
+		return
+	}
+	if scope["error"] != nil || scope["status"] == "failed" || scope["status"] == "incomplete" {
+		return
+	}
+	value, present := object(scope["reasoning"])["effort"]
+	if !present && p.protocol == "chat" {
+		value, present = scope["reasoning_effort"]
+	}
+	if !present && p.protocol == "messages" {
+		value, present = object(scope["output_config"])["effort"]
+	}
+	if !present || priority < p.effortPriority {
+		return
+	}
+	level := knownEffort(value)
+	if priority == p.effortPriority && p.reportedEffort != level {
+		level = ""
+	}
+	p.reportedEffort, p.effortPriority = level, priority
+}
+
 // Codex treats lowercase ultra as a local alias and rewrites it before sending.
 // Uppercase ULTRA is a custom effort, which the gateway canonicalizes on the wire.
 func codexEffort(level any) any {

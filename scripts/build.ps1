@@ -60,7 +60,16 @@ if ($Setup) {
   }
  }
  if (-not $NsisPath -or -not (Test-Path -LiteralPath $NsisPath)) { throw 'NSIS 3 not found; supply -NsisPath' }
- Invoke-Checked $NsisPath @("/DVERSION=$version",'/INPUTCHARSET','UTF8','/V2','packaging/windows/installer.nsi')
+ # Some distributions ship a GUI launcher at the root. Invoke the console compiler
+ # and require its final byte count before checksumming or publishing the installer.
+ $console = Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $NsisPath).Path) 'Bin\makensis.exe'
+ if (Test-Path -LiteralPath $console -PathType Leaf) { $NsisPath = $console }
+ $log = Join-Path $buildRoot 'build/cache/setup-build.log'
+ & $NsisPath "/DVERSION=$version" '/INPUTCHARSET' 'UTF8' '/V3' 'packaging/windows/installer.nsi' | Tee-Object -FilePath $log
+ if ($LASTEXITCODE -ne 0) { throw "NSIS build failed: $LASTEXITCODE" }
+ $size = Select-String -LiteralPath $log -Pattern '^Total size:\s+(\d+)\s+/' | Select-Object -Last 1
+ $setup = Get-Item -LiteralPath (Join-Path $buildRoot "release/My-Gateway-Setup-$version-win-x64.exe")
+ if (-not $size -or [long]$size.Matches[0].Groups[1].Value -ne $setup.Length) { throw 'Setup is incomplete; no update manifest was generated' }
  & (Join-Path $PSScriptRoot 'build-update.ps1') -Version $version
 }
 Write-Output "Built: $buildRoot\build\bin\MyGateway.exe"

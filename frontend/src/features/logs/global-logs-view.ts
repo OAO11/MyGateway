@@ -1,4 +1,5 @@
-import type {UsageStatus} from '../../contracts.ts';
+import type {UsageRow,UsageStatus} from '../../contracts.ts';
+import {REASONING_LEVELS} from '../../core/reasoning-levels.ts';
 import {query} from '../../dom.ts';
 import {renderRequestTime} from '../../renderer/request-time.ts';
 import {requestStatusFilters,normalizeRequestStatus,requestOutcomeLabel,renderRequestStatus,renderHttpStatus} from '../../renderer/request-status.ts';
@@ -10,6 +11,14 @@ import {renderPagination} from '../../renderer/pagination.ts';
 const number=v=>v==null?'—':Number(v).toLocaleString('en-US');
 const duration=v=>v==null?'—':v<1000?Math.round(v)+' ms':(v/1000).toFixed(2)+' s';
 const compact=v=>v==null?'—':v>=1e6?(v/1e6).toFixed(2)+'M':v>=1e3?(v/1e3).toFixed(1)+'K':number(v);
+function effortDrops(row:UsageRow):string[]{
+ const rank=(value?:string|null)=>typeof value==='string'?REASONING_LEVELS.indexOf(value.trim().toLowerCase()):-1;
+ const requested=rank(row.requestedReasoningEffort),sent=rank(row.reasoningEffort),reported=rank(row.reportedReasoningEffort);
+ const drops:string[]=[];
+ if(sent>=0&&requested>sent)drops.push(`网关转发降档：${REASONING_LEVELS[requested]} → ${REASONING_LEVELS[sent]}`);
+ if(reported>=0&&sent>reported)drops.push(`上游回报较低：${REASONING_LEVELS[sent]} → ${REASONING_LEVELS[reported]}`);
+ return drops;
+}
 const localDate=()=>{const d=new Date();return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 export function createGlobalLogsView({api,esc,icon,toast,getState=()=>({})}){
  const selects=createHistorySelects(),dates=createDatePickers();
@@ -43,12 +52,12 @@ export function createGlobalLogsView({api,esc,icon,toast,getState=()=>({})}){
  function resultText(row){return row.outcome==='success'?'请求完成':row.errorMessage||(row.upstreamStatus?`上游 HTTP ${row.upstreamStatus}，未记录错误说明`:row.outcome==='cancelled'?'客户端已取消请求':row.outcome==='rejected'?'请求未送至上游':'未记录错误说明');}
  function renderRows(){return(data?.rows||[]).map(row=>{
   const success=row.outcome==='success',label=requestOutcomeLabel(row.outcome);
-  const effort=row.reasoningEffort?.startsWith('budget:')?'思考预算 '+number(Number(row.reasoningEffort.slice(7))):row.reasoningEffort?'思考 '+row.reasoningEffort:'';
+  const drops=effortDrops(row);
   return `<tr data-global-record="${esc(row.id)}" class="${selectedIds.has(row.id)?'is-selected':''} ${success?'':'has-error'}">
    <td class="log-check-column"><input type="checkbox" data-global-select="${esc(row.id)}" aria-label="选择日志 ${esc(row.id)}" ${selectedIds.has(row.id)?'checked':''} ${deleting?'disabled':''}></td>
    <td>${renderRequestTime(row.startedAt,esc)}<span class="log-state ${success?'success':row.outcome==='cancelled'?'neutral':'failure'}">${esc(label)}</span></td>
    <td class="log-source-cell"><strong title="${esc(row.provider)}">${esc(row.provider)}</strong><small class="usage-client-name">${clientIcon(row.client)}${esc(clientNames[row.client]||row.client)}</small></td>
-   <td class="log-model-cell"><span class="log-model-badge" title="${esc(row.model)}">${esc(row.model)}</span>${effort?`<small class="log-effort">${esc(effort)}</small>`:''}</td>
+   <td class="log-model-cell"><span class="log-model-badge" title="${esc(row.model)}">${esc(row.model)}</span>${drops.map(text=>`<small class="log-effort effort-drop">${esc(text)}</small>`).join('')}</td>
    <td><span class="log-stream-kind ${row.streaming?'is-stream':''}">${row.streaming?'流式':'非流式'}</span><small>${esc({responses:'Responses',messages:'Messages','chat/completions':'Chat',chat:'Chat'}[row.endpoint]||row.endpoint||'—')}</small></td>
    <td class="log-tokens" title="输入 ${number(row.inputTokens)} / 输出 ${number(row.outputTokens)} / 缓存读取 ${number(row.cacheReadTokens)} / 缓存写入 ${number(row.cacheWriteTokens)} / 推理 ${number(row.reasoningTokens)}"><strong>${number(row.totalTokens)}</strong><small>↑ ${number(row.inputTokens)}　↓ ${number(row.outputTokens)}</small></td>
    <td><div class="log-duration-pair" title="本地观测：首字为首个内容，耗时截至终止事件（非流式截至响应结束）；含网络等待，可能与上游内部计时不同"><span>首字 <b>${duration(row.firstTokenMs)}</b></span><span>耗时 <b>${duration(row.durationMs)}</b></span></div></td>
