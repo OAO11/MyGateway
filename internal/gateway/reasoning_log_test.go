@@ -77,7 +77,7 @@ func TestFixedRouteEffortEvidence(t *testing.T) {
 	}
 }
 
-func TestEffortColumnsUpgradeExistingChunk(t *testing.T) {
+func TestEvidenceColumnsUpgradeExistingChunk(t *testing.T) {
 	root := t.TempDir()
 	u, err := OpenUsage(root)
 	if err != nil {
@@ -92,7 +92,7 @@ func TestEffortColumnsUpgradeExistingChunk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = old.Exec("ALTER TABLE usage_requests DROP COLUMN requestedReasoningEffort;ALTER TABLE usage_requests DROP COLUMN reportedReasoningEffort"); err != nil {
+	if _, err = old.Exec("ALTER TABLE usage_requests DROP COLUMN requestedReasoningEffort;ALTER TABLE usage_requests DROP COLUMN reportedReasoningEffort;ALTER TABLE usage_requests DROP COLUMN reportedModel"); err != nil {
 		t.Fatal(err)
 	}
 	old.Close()
@@ -106,11 +106,15 @@ func TestEffortColumnsUpgradeExistingChunk(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := result["rows"].([]M)[0]
-	if r["reasoningEffort"] != "max" || r["requestedReasoningEffort"] != nil || r["reportedReasoningEffort"] != nil {
+	if r["reasoningEffort"] != "max" || r["requestedReasoningEffort"] != nil || r["reportedReasoningEffort"] != nil || r["reportedModel"] != nil {
 		t.Fatalf("inferred historical evidence: %#v", r)
 	}
-	if err = u.Record(M{"id": "after", "client": "codex", "startedAt": time.Now().UnixMilli(), "reasoningEffort": "max", "reportedReasoningEffort": "high"}); err != nil {
+	if err = u.Record(M{"id": "after", "client": "codex", "startedAt": time.Now().UnixMilli(), "reasoningEffort": "max", "reportedReasoningEffort": "high", "reportedModel": "routed-model"}); err != nil {
 		t.Fatal(err)
+	}
+	result, err = u.Query(M{"range": "all", "search": "routed-model"})
+	if err != nil || len(result["rows"].([]M)) != 1 || result["rows"].([]M)[0]["reportedModel"] != "routed-model" {
+		t.Fatalf("reported model not searchable after migration: %v %v", result, err)
 	}
 	var version int
 	if err = u.cache[u.chunks[0].Name].QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 1 {

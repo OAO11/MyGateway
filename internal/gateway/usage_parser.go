@@ -26,6 +26,7 @@ type UsageParser struct {
 	Note, ErrorMessage         string
 	reportedEffort             string
 	effortPriority             int
+	modelReport                modelReport
 	secrets                    []string
 	onPayload                  func(M)
 }
@@ -167,6 +168,7 @@ func (p *UsageParser) payload(m M, ms float64) {
 	}
 	if !p.StreamError {
 		p.observeEffort(m, kind)
+		p.observeModel(m, kind)
 	}
 	switch p.protocol {
 	case "responses":
@@ -393,6 +395,9 @@ func (p *UsageParser) Finish(ms float64) M {
 	result := M{"durationMs": p.TerminalMs, "inputTokens": input, "newInputTokens": added, "outputTokens": output, "cacheReadTokens": read, "cacheWriteTokens": write, "reasoningTokens": v["reasoning"], "totalTokens": total, "firstTokenMs": p.FirstToken, "usageState": state, "usageNote": nilIfEmpty(p.Note)}
 	if !p.StreamError && (!p.SSE || p.Terminal) && p.reportedEffort != "" {
 		result["reportedReasoningEffort"] = p.reportedEffort
+	}
+	if !p.StreamError && !p.modelReport.failed && (!p.SSE || p.Terminal) {
+		result["reportedModel"] = p.modelReport.name
 	}
 	return result
 }

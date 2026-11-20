@@ -46,6 +46,7 @@ export interface UsageRow {
  inputTokens:number|null;outputTokens:number|null;newInputTokens?:number|null;totalTokens:number|null;cacheReadTokens:number|null;cacheWriteTokens?:number|null;reasoningTokens?:number|null;
  durationMs?:number|null;firstTokenMs?:number|null;tokensPerSecond?:number|null;streaming?:number;reasoningEffort?:string|null;errorMessage?:string|null;usageState?:string;usageNote?:string|null;
  requestedReasoningEffort?:string|null;reportedReasoningEffort?:string|null;
+ routeId?:string|null;reportedModel?:string|null;
  requests?:number;successes?:number;errors?:number;lastAt?:number;avgDurationMs?:number|null;avgFirstTokenMs?:number|null;
 }
 export interface UsageResult {

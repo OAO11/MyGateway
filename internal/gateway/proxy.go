@@ -232,6 +232,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	}
 	defer func() {
 		ms := float64(time.Since(started).Microseconds()) / 1000
+		// Empty means observed by this version but not reported; NULL is pre-observation history.
+		row["reportedModel"] = ""
 		for k, v := range parser.Finish(ms) {
 			row[k] = v
 		}
@@ -282,6 +284,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			}
 			if row["outcome"] != "success" {
 				delete(row, "reportedReasoningEffort")
+				row["reportedModel"] = ""
 			}
 			_ = g.usage.Record(row)
 			if g.OnChange != nil {
@@ -495,6 +498,13 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		row["outcome"] = "http_error"
 	}
 	parser = NewParser(protocol, res.Header.Get("Content-Type"), secrets...)
+	if protocol == "responses" || protocol == "chat" {
+		for _, name := range []string{"OpenAI-Model", "X-OpenAI-Model"} {
+			for _, value := range res.Header.Values(name) {
+				parser.modelCandidate(value, modelRoutingHeader)
+			}
+		}
+	}
 	parser.checkGeneration = probe != nil
 	if protocol == "responses" && res.StatusCode >= 200 && res.StatusCode < 300 {
 		g.captureResponseReplay(parser, body, scope)

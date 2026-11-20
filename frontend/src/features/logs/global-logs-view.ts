@@ -16,14 +16,21 @@ function modelEffort(row:UsageRow){
  const requested=rank(row.requestedReasoningEffort),sent=rank(row.reasoningEffort),reported=rank(row.reportedReasoningEffort);
  const comparable=sent>=0||!row.reasoningEffort;
  const current=reported>=0?reported:sent>=0?sent:comparable?requested:-1;
- const chain=current>=0?[current]:[];
- // Work back from the last observed level; a temporary reduction is not the final level.
- if(reported>=0&&sent>reported)chain.unshift(sent);
- if(comparable&&chain.length&&requested>chain[0])chain.unshift(requested);
+ const initial=comparable&&requested>=0?requested:sent;
+ const drop=current>=0&&initial>current;
  const budget=/^budget:([1-9]\d{0,12})$/.exec(row.reasoningEffort??'');
  const forwarded=REASONING_LEVELS[sent]??(budget?`预算 ${budget[1]} Tokens`:'无记录');
  const title=`思考强度\n客户端请求：${REASONING_LEVELS[requested]??'无记录'}\n网关转发：${forwarded}\n上游回报：${REASONING_LEVELS[reported]??'未上报'}`;
- return {text:chain.map(level=>REASONING_LEVELS[level]).join(' ＞ ')||'—',drop:chain.length>1,title};
+ return {text:drop?`${REASONING_LEVELS[initial]}->${REASONING_LEVELS[current]}`:REASONING_LEVELS[current]??'—',drop,title};
+}
+function modelRoute(row:UsageRow){
+ const raw=row.clientModel?.trim(),route=row.routeId;
+ // Strip only a resolved, gateway-owned selector. Provider model IDs may contain slashes themselves.
+ const local=route&&raw&&(raw===route||(row.client==='claude'&&raw.toLowerCase()===(route+'[1m]').toLowerCase()));
+ const name=(local?row.model:raw)||row.model||'—',sent=row.upstreamModel?.trim(),reported=row.reportedModel?.trim();
+ const report=reported||(row.reportedModel==null?'当时未记录':'未上报');
+ const title=`客户端请求：${raw||'当时未记录'}\n网关转发目标：${sent||'未记录'}\n上游回报：${report}`;
+ return {name,report,title,routed:reported&&reported!==(sent||name)?reported:null};
 }
 const localDate=()=>{const d=new Date();return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 export function createGlobalLogsView({api,esc,icon,toast,getState=()=>({})}){
@@ -58,15 +65,15 @@ export function createGlobalLogsView({api,esc,icon,toast,getState=()=>({})}){
  function resultText(row){return row.outcome==='success'?'请求完成':row.errorMessage||(row.upstreamStatus?`上游 HTTP ${row.upstreamStatus}，未记录错误说明`:row.outcome==='cancelled'?'客户端已取消请求':row.outcome==='rejected'?'请求未送至上游':'未记录错误说明');}
  function renderRows(){return(data?.rows||[]).map(row=>{
   const success=row.outcome==='success',label=requestOutcomeLabel(row.outcome);
-  const effort=modelEffort(row);
+  const effort=modelEffort(row),model=modelRoute(row);
   return `<tr data-global-record="${esc(row.id)}" class="${selectedIds.has(row.id)?'is-selected':''} ${success?'':'has-error'}">
    <td class="log-check-column"><input type="checkbox" data-global-select="${esc(row.id)}" aria-label="选择日志 ${esc(row.id)}" ${selectedIds.has(row.id)?'checked':''} ${deleting?'disabled':''}></td>
    <td>${renderRequestTime(row.startedAt,esc)}<span class="log-state ${success?'success':row.outcome==='cancelled'?'neutral':'failure'}">${esc(label)}</span></td>
    <td class="log-source-cell"><strong title="${esc(row.provider)}">${esc(row.provider)}</strong><small class="usage-client-name">${clientIcon(row.client)}${esc(clientNames[row.client]||row.client)}</small></td>
-   <td class="log-model-cell"><span class="log-model-badge" title="${esc(row.model)}">${esc(row.model)}</span><small class="log-effort${effort.drop?' effort-drop':''}" title="${esc(effort.title)}">${esc(effort.text)}</small></td>
+   <td class="log-model-cell"><span class="log-model-badge" title="${esc(model.title)}">${esc(model.name)}</span>${model.routed?`<small class="log-model-route" title="${esc(model.title)}">上游路由：${esc(model.routed)}</small>`:''}</td>
+   <td class="log-effort-cell"><span class="log-effort${effort.drop?' effort-drop':''}" title="${esc(effort.title)}">${esc(effort.text)}</span></td>
    <td><span class="log-stream-kind ${row.streaming?'is-stream':''}">${row.streaming?'流式':'非流式'}</span><small>${esc({responses:'Responses',messages:'Messages','chat/completions':'Chat',chat:'Chat'}[row.endpoint]||row.endpoint||'—')}</small></td>
-   <td class="log-tokens" title="输入 ${number(row.inputTokens)} / 输出 ${number(row.outputTokens)} / 缓存读取 ${number(row.cacheReadTokens)} / 缓存写入 ${number(row.cacheWriteTokens)} / 推理 ${number(row.reasoningTokens)}"><strong>${number(row.totalTokens)}</strong><small>↑ ${number(row.inputTokens)}　↓ ${number(row.outputTokens)}</small></td>
-   <td><div class="log-duration-pair" title="本地观测：首字为首个内容，耗时截至终止事件（非流式截至响应结束）；含网络等待，可能与上游内部计时不同"><span>首字 <b>${duration(row.firstTokenMs)}</b></span><span>耗时 <b>${duration(row.durationMs)}</b></span></div></td>
+   <td class="log-tokens"><div title="输入 ${number(row.inputTokens)} / 输出 ${number(row.outputTokens)} / 缓存读取 ${number(row.cacheReadTokens)} / 缓存写入 ${number(row.cacheWriteTokens)} / 推理 ${number(row.reasoningTokens)}"><strong>${number(row.totalTokens)}</strong></div><small class="log-latency" title="首字耗时 / 请求总耗时（本地观测）"><span>首字 ${duration(row.firstTokenMs)}</span> · <span>总计 ${duration(row.durationMs)}</span></small></td>
    <td class="global-result"><button type="button" class="log-detail-summary log-status-detail" data-global-action="detail" data-log-id="${esc(row.id)}" title="${esc(resultText(row))}" aria-label="查看请求详情：${esc(label)}">${renderRequestStatus(row,esc,row.upstreamStatus||row.status)}</button></td>
    <td class="log-row-actions"><button type="button" class="icon-button log-detail-button" data-global-action="detail" data-log-id="${esc(row.id)}" title="请求详情" aria-label="查看请求详情">${icon('info')}</button><button type="button" class="icon-button log-delete-button" data-global-action="delete-one" data-log-id="${esc(row.id)}" title="删除此条日志" aria-label="删除此条日志" ${deleting?'disabled':''}>${icon('trash')}</button></td>
   </tr>`;
@@ -92,7 +99,7 @@ export function createGlobalLogsView({api,esc,icon,toast,getState=()=>({})}){
   </form></div>
   <section class="panel global-log-panel">
    ${selectedIds.size?`<div class="global-log-selection"><span>已选择 <b>${selectedIds.size}</b> 条日志</span><button type="button" class="text-button" data-global-action="clear-selection">取消选择</button><button type="button" class="button danger small" data-global-action="delete-selected" ${deleting?'disabled':''}>${icon('trash')}删除已选</button></div>`:''}
-   <div class="global-log-records" data-log-context="${esc(context())}" aria-busy="${loading}" tabindex="0"><table class="global-log-table"><colgroup><col class="log-col-check"><col class="log-col-time"><col class="log-col-client"><col class="log-col-model"><col class="log-col-stream"><col class="log-col-tokens"><col class="log-col-timing"><col class="log-col-result"><col class="log-col-actions"></colgroup><thead><tr><th class="log-check-column"><input type="checkbox" id="global-log-select-page" aria-label="选择本页日志" ${(data?.rows?.length||0)&&(data?.rows||[]).every(r=>selectedIds.has(r.id))?'checked':''} ${deleting?'disabled':''}></th><th>时间</th><th>供应商 / 应用</th><th>模型</th><th>流 / 协议</th><th>Tokens</th><th>耗时</th><th>详情</th><th>操作</th></tr></thead><tbody>${rows||`<tr><td colspan="9"><div class="global-log-empty">${loading?'正在读取请求记录…':'当前筛选范围暂无请求记录，可更换日期或筛选条件。'}</div></td></tr>`}</tbody></table></div>
+   <div class="global-log-records" data-log-context="${esc(context())}" aria-busy="${loading}" tabindex="0"><table class="global-log-table"><colgroup><col class="log-col-check"><col class="log-col-time"><col class="log-col-client"><col class="log-col-model"><col class="log-col-effort"><col class="log-col-stream"><col class="log-col-tokens"><col class="log-col-result"><col class="log-col-actions"></colgroup><thead><tr><th class="log-check-column"><input type="checkbox" id="global-log-select-page" aria-label="选择本页日志" ${(data?.rows?.length||0)&&(data?.rows||[]).every(r=>selectedIds.has(r.id))?'checked':''} ${deleting?'disabled':''}></th><th>时间</th><th>供应商 / 应用</th><th>模型</th><th>思考强度</th><th>流 / 协议</th><th>Tokens / 耗时</th><th>详情</th><th>操作</th></tr></thead><tbody>${rows||`<tr><td colspan="9"><div class="global-log-empty">${loading?'正在读取请求记录…':'当前筛选范围暂无请求记录，可更换日期或筛选条件。'}</div></td></tr>`}</tbody></table></div>
    ${renderPagination({summary:`共 ${number(data?.totalRows||0)} 条 · 共 ${number(data?.pageCount||1)} 页`,refreshed:data?.refreshedAt?'更新于 '+renderRequestTime(data.refreshedAt,esc):'',page:filters.page,pageCount:data?.pageCount||1,pageSize:filters.pageSize,actionAttribute:'data-global-action',pageAttribute:'data-log-page',sizeId:'global-log-page-size',sizeLabel:'日志每页条数',className:'pagination-bar global-log-pagination',disabled:loading})}
   </section>`;
  }
@@ -118,7 +125,7 @@ export function createGlobalLogsView({api,esc,icon,toast,getState=()=>({})}){
   }
   if(action==='detail'){
    const row=data?.rows?.find(item=>item.id===button.dataset.logId);if(!row)return false;const dialog=query('#log-detail-dialog');
-   const values=[['请求 ID',row.id],['上游请求 ID',row.upstreamRequestId||'未上报'],['请求时间',row.startedAt],['客户端',clientNames[row.client]||row.client],['供应商',row.provider],['模型',row.model],['协议',row.endpoint||'—'],['请求方式',row.streaming?'流式':'非流式'],['思考强度',row.reasoningEffort||'—'],['请求耗时',duration(row.durationMs)],['首字耗时',duration(row.firstTokenMs)],['输入 Tokens',number(row.inputTokens)],['输出 Tokens',number(row.outputTokens)],['缓存读取',number(row.cacheReadTokens)],['HTTP 状态',row.upstreamStatus||row.status||'—'],['结果',requestOutcomeLabel(row.outcome)],['错误说明',row.errorMessage||'—']];
+   const values=[['请求 ID',row.id],['上游请求 ID',row.upstreamRequestId||'未上报'],['请求时间',row.startedAt],['客户端',clientNames[row.client]||row.client],['供应商',row.provider],['客户端请求模型',row.clientModel||'当时未记录'],['路由配置模型',row.model||'—'],['网关转发目标模型',row.upstreamModel||'未记录'],['上游回报模型',modelRoute(row).report],['协议',row.endpoint||'—'],['请求方式',row.streaming?'流式':'非流式'],['客户端请求强度',row.requestedReasoningEffort||'未记录'],['网关转发强度',row.reasoningEffort||'未记录'],['上游回报强度',row.reportedReasoningEffort||'未上报'],['请求耗时',duration(row.durationMs)],['首字耗时',duration(row.firstTokenMs)],['输入 Tokens',number(row.inputTokens)],['输出 Tokens',number(row.outputTokens)],['缓存读取',number(row.cacheReadTokens)],['HTTP 状态',row.upstreamStatus||row.status||'—'],['结果',requestOutcomeLabel(row.outcome)],['错误说明',row.errorMessage||'—']];
    dialog.querySelector('.log-detail-body').innerHTML='<dl>'+values.map(([label,value])=>'<dt>'+esc(label)+'</dt><dd>'+(label==='HTTP 状态'?renderHttpStatus(row.upstreamStatus||row.status,row.outcome==='success',esc):label==='请求时间'?renderRequestTime(value,esc):esc(value))+'</dd>').join('')+'</dl>';dialog.showModal();return false;
   }
   if(action==='reset'){resetFilters();await refresh({reset:true});return true;}

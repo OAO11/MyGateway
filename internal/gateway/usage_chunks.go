@@ -177,7 +177,7 @@ func (u *UsageDB) chunk(c *usageChunk, create bool) (*sql.DB, error) {
 	if e != nil {
 		return fail(e)
 	}
-	missing := slices.DeleteFunc(strings.Split(routeColumns+","+effortColumns, ","), func(c string) bool { return slices.Contains(cols, c) })
+	missing := slices.DeleteFunc(strings.Split(optionalUsageColumns, ","), func(c string) bool { return slices.Contains(cols, c) })
 	if len(missing) != 0 {
 		tx, err := db.Begin()
 		if err != nil {

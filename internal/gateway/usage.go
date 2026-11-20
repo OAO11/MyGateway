@@ -11,7 +11,8 @@ import (
 
 const routeColumns = "providerName,keyId,keyLabel,clientModel,upstreamModel,routeId,requestSource"
 const effortColumns = "requestedReasoningEffort,reportedReasoningEffort"
-const usageColumns = "id,startedAt,client,providerId,provider,model,endpoint,status,outcome,durationMs,firstTokenMs,streaming,inputTokens,newInputTokens,outputTokens,cacheReadTokens,cacheWriteTokens,reasoningTokens,totalTokens,usageState,usageNote,reasoningEffort,upstreamStatus,errorMessage,upstreamRequestId," + routeColumns + "," + effortColumns
+const optionalUsageColumns = routeColumns + "," + effortColumns + ",reportedModel"
+const usageColumns = "id,startedAt,client,providerId,provider,model,endpoint,status,outcome,durationMs,firstTokenMs,streaming,inputTokens,newInputTokens,outputTokens,cacheReadTokens,cacheWriteTokens,reasoningTokens,totalTokens,usageState,usageNote,reasoningEffort,upstreamStatus,errorMessage,upstreamRequestId," + optionalUsageColumns
 const aggregate = "COUNT(*) AS requests,SUM(CASE WHEN outcome='success' THEN 1 ELSE 0 END) AS succeeded,SUM(CASE WHEN outcome='success' THEN 0 ELSE 1 END) AS failed,COUNT(totalTokens) AS knownUsage,SUM(CASE WHEN usageState='partial' THEN 1 ELSE 0 END) AS partialUsage,SUM(CASE WHEN usageState='missing' THEN 1 ELSE 0 END) AS unknownUsage,SUM(totalTokens) AS totalTokens,SUM(inputTokens) AS inputTokens,SUM(newInputTokens) AS newInputTokens,SUM(outputTokens) AS outputTokens,SUM(cacheReadTokens) AS cacheReadTokens,SUM(cacheWriteTokens) AS cacheWriteTokens,COUNT(inputTokens) AS knownInput,COUNT(outputTokens) AS knownOutput,SUM(CASE WHEN cacheReadTokens IS NOT NULL AND inputTokens IS NOT NULL THEN cacheReadTokens END) AS comparableCache,SUM(CASE WHEN cacheReadTokens IS NOT NULL AND inputTokens IS NOT NULL THEN inputTokens END) AS comparableInput,COUNT(CASE WHEN cacheReadTokens IS NOT NULL AND inputTokens IS NOT NULL THEN 1 END) AS knownCache,COUNT(durationMs) AS knownDuration,COUNT(firstTokenMs) AS knownFirstToken,AVG(durationMs) AS avgDurationMs,AVG(firstTokenMs) AS avgFirstTokenMs"
 
 type queryer interface {
@@ -183,8 +184,8 @@ func (q usageFilter) where(dim bool) (string, []any) {
 	}
 	if q.Search != "" {
 		v := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(q.Search) + "%"
-		cs = append(cs, "(model LIKE ? ESCAPE '!' OR provider LIKE ? ESCAPE '!' OR errorMessage LIKE ? ESCAPE '!' OR id LIKE ? ESCAPE '!')")
-		args = append(args, v, v, v, v)
+		cs = append(cs, "(model LIKE ? ESCAPE '!' OR clientModel LIKE ? ESCAPE '!' OR upstreamModel LIKE ? ESCAPE '!' OR reportedModel LIKE ? ESCAPE '!' OR provider LIKE ? ESCAPE '!' OR errorMessage LIKE ? ESCAPE '!' OR id LIKE ? ESCAPE '!')")
+		args = append(args, v, v, v, v, v, v, v)
 	}
 	if q.RequestID != "" {
 		add("id=?", q.RequestID)
