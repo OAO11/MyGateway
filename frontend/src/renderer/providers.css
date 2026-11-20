@@ -406,6 +406,8 @@ body[data-page='providers'] .provider-table .provider-url code { font-size: 12px
 #picker-sync-status:not([hidden]) { display:flex; align-items:center; gap:9px; margin:0 27px 12px; color:#5278bc; font-size:13px; }
 #picker-sync-status::before { content:''; width:13px; height:13px; flex-shrink:0; border:2px solid #d8e4fb; border-top-color:#5278bc; border-radius:50%; animation:picker-sync-spin .8s linear infinite; }
 #picker-models[aria-busy='true'] .picker-model-row { opacity:.6; cursor:wait; }
+#picker-models .catalog-key-heading { margin:0; padding:9px 17px; font-size:13px; color:#47618f; background:#f6f9ff; overflow-wrap:anywhere; }
+#picker-models .catalog-key-heading small { font-weight:normal; }
 @keyframes picker-sync-spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion:reduce) { #picker-sync-status::before { animation:none; } }
 

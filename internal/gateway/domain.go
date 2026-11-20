@@ -28,6 +28,7 @@ type Model struct {
 	specifiedLimits        map[string]bool
 	displaySet, requestSet bool
 	ID                     string            `json:"id"`
+	KeyID                  string            `json:"keyId,omitempty"` // empty for legacy or provider-wide manual entries
 	Listed                 bool              `json:"listed"`
 	DisplayName            string            `json:"displayName"`
 	RequestModel           string            `json:"requestModel"`
@@ -263,6 +264,9 @@ func PrepareProvider(input M, prior *Provider) (Provider, error) {
 		p.Secret = prior.Secret
 		p.KeyCiphers = slices.Clone(prior.KeyCiphers)
 		p.KeyRefs = providerKeyRefs(*prior)
+		if _, supplied := input["models"]; !supplied {
+			p.Models = slices.Clone(prior.Models)
+		}
 	} else {
 		p.ID = "p_" + ID("")[:12]
 		p.CreatedAt = Now()
@@ -271,7 +275,7 @@ func PrepareProvider(input M, prior *Provider) (Provider, error) {
 		p.KeyCiphers = nil
 		p.KeyRefs = nil
 	}
-	seen := map[string]bool{}
+	seen := map[[2]string]bool{}
 	if p.Models == nil {
 		p.Models = []Model{}
 	}
@@ -280,10 +284,11 @@ func PrepareProvider(input M, prior *Provider) (Provider, error) {
 		if e != nil {
 			return p, e
 		}
-		if seen[p.Models[i].ID] {
-			return p, errors.New("供应商内模型 ID 重复")
+		identity := [2]string{m.KeyID, p.Models[i].ID}
+		if seen[identity] {
+			return p, errors.New("同一渠道内模型 ID 重复")
 		}
-		seen[p.Models[i].ID] = true
+		seen[identity] = true
 	}
 	return p, nil
 }
@@ -517,13 +522,9 @@ func Routes(state State, client, pid string) []Route {
 		} else if c.ActiveProviderID != p.ID {
 			continue
 		}
-		keys := routeKeys(p)
-		for _, m := range p.Models {
-			for ki, k := range keys {
-				id := keyRouteID(p, m, k)
-				if m.Listed && slices.Contains(p.Protocols, ClientProtocol(client, p, m)) && slices.Contains(c.ModelIDs, id) {
-					out = append(out, Route{ID: id, Label: m.DisplayName + " [" + keyRouteLabel(p, k) + "]", Provider: p, Model: m, KeyID: k.ID, KeyIndex: ki})
-				}
+		for r := range availableRoutes(p, client) {
+			if slices.Contains(c.ModelIDs, r.ID) {
+				out = append(out, r)
 			}
 		}
 	}

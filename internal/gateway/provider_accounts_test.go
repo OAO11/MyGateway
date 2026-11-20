@@ -214,7 +214,7 @@ func TestStoreMigrationKeepsLegacySingleProviderKey(t *testing.T) {
 	}
 }
 
-func TestProviderDiscoveryRequestsEveryKeyAndMergesModels(t *testing.T) {
+func TestProviderDiscoveryKeepsSeparateKeyCatalogsThroughSaveAndRouting(t *testing.T) {
 	calls := map[string]int{}
 	var mu sync.Mutex
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -230,10 +230,12 @@ func TestProviderDiscoveryRequestsEveryKeyAndMergesModels(t *testing.T) {
 	}))
 	defer server.Close()
 
-	result, err := syncStatusBackend(t).Invoke(t.Context(), "discover", M{
+	b := syncStatusBackend(t)
+	input := M{
 		"name": "Multi-key discovery", "baseUrl": server.URL + "/v1",
-		"protocols": []string{"responses"}, "keys": []string{"alpha", "beta"},
-	})
+		"protocols": []string{"responses"}, "keys": []string{"alpha", "beta"}, "newKeyLabels": []string{"A", "B"},
+	}
+	result, err := b.Invoke(t.Context(), "discover", input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,12 +246,74 @@ func TestProviderDiscoveryRequestsEveryKeyAndMergesModels(t *testing.T) {
 	if calls["Bearer alpha"] != 1 || calls["Bearer beta"] != 1 {
 		t.Fatalf("discovery calls = %#v, want one request per key", calls)
 	}
-	ids := map[string]bool{}
-	for _, model := range models {
-		ids[model.ID] = true
+	refs, ok := object(result)["catalogKeys"].([]KeyRef)
+	if !ok || len(refs) != 2 || refs[0].Label != "A" || refs[1].Label != "B" || refs[0].ID == refs[1].ID || len(models) != 4 {
+		t.Fatal("expected two independently selectable catalogues", refs, len(models))
 	}
-	if len(models) != 3 || !ids["model-alpha"] || !ids["model-beta"] || !ids["shared-model"] {
-		t.Fatalf("discovery did not merge/deduplicate both catalogs: %+v", models)
+	for i, id := range []string{"model-alpha", "shared-model", "model-beta", "shared-model"} {
+		if models[i].ID != id || models[i].KeyID != refs[i/2].ID {
+			t.Fatalf("row %d has wrong ownership", i)
+		}
+		models[i].Listed = i != 1 // the shared model is listed only on B
+	}
+	input["models"] = models
+	// Unsaved keys can be reordered between discovery and save.
+	input["keys"], input["newKeyLabels"] = []string{"beta", "alpha"}, []string{"B", "A"}
+	saved, err := b.saveProvider(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := ProviderByID(b.Store.Snapshot(), str(saved["id"]))
+	refs = providerKeyRefs(p)
+	beta, alpha := p.ID+"/", p.ID+"/"+refs[1].ID+"/"
+	selection := M{"client": "codex", "mode": "direct", "activeProviderId": p.ID, "modelIds": []string{alpha + "model-alpha", beta + "model-beta", beta + "shared-model"}}
+	if err := b.setClient(selection); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := ResolveRoute(b.Store.Snapshot(), "codex", alpha+"model-alpha", "responses", ""); err != nil || r.KeyIndex != 1 {
+		t.Fatal("wrong key on saved route", err)
+	}
+	for _, invalid := range []string{beta + "model-alpha", alpha + "model-beta", alpha + "shared-model"} {
+		selection["modelIds"] = []string{invalid}
+		if b.setClient(selection) == nil {
+			t.Fatalf("invalid route accepted: %s", invalid)
+		}
+	}
+	reopened, err := OpenStore(b.Store.Dir, b.Store.codec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	routes := Routes(reopened.Snapshot(), "codex", p.ID)
+	if len(routes) != 3 {
+		t.Fatalf("distinct key routes did not survive reopening: %d", len(routes))
+	}
+	for _, r := range routes {
+		if r.Model.KeyID != r.KeyID {
+			t.Fatalf("mismatched route after reopening: %s", r.ID)
+		}
+	}
+	var schema int
+	if err := reopened.db.QueryRow("PRAGMA user_version").Scan(&schema); err != nil || schema != 4 {
+		t.Fatal("scoped DB is not protected from old writers", schema, err)
+	}
+	// Remove B and rename A without sending a model payload. Neither the old
+	// default nor any rows may transfer from B to the now-first A.
+	selection["modelIds"], selection["defaultModel"] = []string{alpha + "model-alpha", beta + "shared-model"}, beta+"shared-model"
+	if err := b.setClient(selection); err != nil {
+		t.Fatal(err)
+	}
+	edit := M{"id": p.ID, "name": p.Name, "protocols": p.Protocols, "baseUrl": p.BaseURL, "keepKeys": []int{1}, "savedKeyLabels": M{"1": "renamed A"}}
+	if _, err := b.saveProvider(edit); err != nil {
+		t.Fatal(err)
+	}
+	s := b.Store.Snapshot()
+	survivor, _ := ProviderByID(s, p.ID)
+	if len(survivor.Models) != 2 || survivor.Models[0].KeyID != refs[1].ID || len(s.Clients["codex"].ModelIDs) != 1 || s.Clients["codex"].DefaultModel != "" {
+		t.Fatal("removed channel retained or rebound selections")
+	}
+	if r, err := ResolveRoute(s, "codex", alpha+"model-alpha", "responses", ""); err != nil || r.KeyIndex != 0 {
+		t.Fatal("surviving channel lost its route", err)
 	}
 }
 

@@ -93,3 +93,15 @@ test('closing the provider cancels synchronization and leaves no late writes or 
  pending.resolve({models:[model('late')],lastDiscovery:'late'});await opening;
  assert.equal(f.element('#model-picker-dialog').open,false);assert.equal(f.element('#discover').disabled,false);assert.deepEqual(f.errors,[]);
 });
+
+test('same model on separate keys has independent choices, channel search and cancel',async()=>{
+ const catalogKeys=[{id:'k1',label:'gpt不降智'},{id:'k2',label:'gpt渠道2'}];
+ const models=[{...model('same',true),keyId:'k1'},{...model('same'),keyId:'k2'}];
+ const f=fixture(async()=>({models:structuredClone(models),catalogKeys,lastDiscovery:'now'}));
+ f.draft.keyRefs=catalogKeys;f.draft.models=structuredClone(models);f.editor.load();await f.editor.openPicker();
+ assert.match(f.element('#picker-models').innerHTML,/gpt不降智[\s\S]*data-picker-model="0"[\s\S]*gpt渠道2[\s\S]*data-picker-model="1"/);
+ f.element('#picker-search').oninput({target:{value:'渠道2'}});
+ assert.doesNotMatch(f.element('#picker-models').innerHTML,/gpt不降智|data-picker-model="0"/);
+ f.element('#picker-all').onclick();assert.deepEqual(f.draft.models.map(m=>m.listed),[true,true]);
+ f.element('#picker-cancel').onclick();assert.deepEqual(f.draft.models.map(m=>m.listed),[true,false]);
+});

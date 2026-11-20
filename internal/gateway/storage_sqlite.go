@@ -24,7 +24,7 @@ func openSettingsDB(dir string) (*sql.DB, error) {
 	}
 	db.SetMaxOpenConns(1)
 	var version int
-	if e = db.QueryRow("PRAGMA user_version").Scan(&version); e != nil || version > 3 {
+	if e = db.QueryRow("PRAGMA user_version").Scan(&version); e != nil || version > 4 {
 		db.Close()
 		return nil, errors.New("配置数据库版本不支持，原文件保留")
 	}
@@ -194,12 +194,15 @@ func (s *Store) load() error {
 		if e != nil {
 			return e
 		}
+		liveKeys := providerKeyRefs(p)
 		for _, r := range models {
 			var m Model
 			if e = json.Unmarshal([]byte(str(r["config"])), &m); e != nil {
 				return e
 			}
-			p.Models = append(p.Models, m)
+			if m.KeyID == "" || slices.ContainsFunc(liveKeys, func(k KeyRef) bool { return k.ID == m.KeyID }) {
+				p.Models = append(p.Models, m)
+			}
 		}
 		s.state.Providers = append(s.state.Providers, p)
 	}
@@ -257,13 +260,27 @@ func (s *Store) persist(state State) error {
 	}
 	// Older builds cannot preserve stable key identities when editing providers.
 	// Once identities are stored, refuse those builds instead of silently rerouting keys.
-	schema := 1
+	var current int
+	if e = tx.QueryRow("PRAGMA user_version").Scan(&current); e != nil {
+		return e
+	}
+	schema := max(1, current)
 	for _, p := range providers {
 		if len(p.KeyCiphers) > 0 {
 			schema = max(schema, 2)
 		}
 		if len(p.KeyRefs) > 0 {
-			schema = 3
+			schema = max(schema, 3)
+		}
+		if slices.ContainsFunc(p.Models, func(m Model) bool { return m.KeyID != "" }) {
+			schema = 4
+		}
+	}
+	// persist replaces every model in this transaction. Migrate the now-empty
+	// table only on the first scoped save; earlier builds must refuse this DB.
+	if schema == 4 && current < 4 {
+		if _, e = tx.Exec(`DROP TABLE models; CREATE TABLE models(provider_id TEXT NOT NULL REFERENCES providers(id) ON DELETE CASCADE,key_id TEXT NOT NULL,id TEXT NOT NULL,position INTEGER NOT NULL,config TEXT NOT NULL,PRIMARY KEY(provider_id,key_id,id))`); e != nil {
+			return e
 		}
 	}
 	if _, e = tx.Exec(fmt.Sprintf("PRAGMA user_version=%d", schema)); e != nil {
@@ -291,7 +308,12 @@ func (s *Store) persist(state State) error {
 			if e != nil {
 				return e
 			}
-			if _, e = tx.Exec("INSERT INTO models(provider_id,id,position,config) VALUES(?,?,?,?)", p.ID, m.ID, i, string(payload)); e != nil {
+			if schema == 4 {
+				_, e = tx.Exec("INSERT INTO models(provider_id,key_id,id,position,config) VALUES(?,?,?,?,?)", p.ID, m.KeyID, m.ID, i, string(payload))
+			} else {
+				_, e = tx.Exec("INSERT INTO models(provider_id,id,position,config) VALUES(?,?,?,?)", p.ID, m.ID, i, string(payload))
+			}
+			if e != nil {
 				return e
 			}
 		}

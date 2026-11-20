@@ -41,12 +41,8 @@ func applyClientSelection(s *State, id string, next Client, modelsProvided bool)
 		if !p.Enabled {
 			continue
 		}
-		for _, m := range p.Models {
-			if m.Listed && slices.Contains(p.Protocols, ClientProtocol(id, p, m)) {
-				for _, k := range routeKeys(p) {
-					available[keyRouteID(p, m, k)] = true
-				}
-			}
+		for route := range availableRoutes(p, id) {
+			available[route.ID] = true
 		}
 	}
 	if !modelsProvided {
@@ -473,6 +469,9 @@ func (b *Backend) importProviders(ctx context.Context) (any, error) {
 		if len(keys) == 0 {
 			return nil, errors.New("供应商 " + p.Name + " 缺少 API Key，未导入任何供应商")
 		}
+		if e := importCatalogScopes(&p, keys, input); e != nil {
+			return nil, e
+		}
 		for i, key := range keys {
 			p.KeyRefs = append(p.KeyRefs, KeyRef{ID: key.id, Label: key.label, Legacy: key.legacy})
 			cipher, e := b.Store.Encrypt(key.plain)
@@ -484,6 +483,9 @@ func (b *Backend) importProviders(ctx context.Context) (any, error) {
 			} else {
 				p.KeyCiphers = append(p.KeyCiphers, cipher)
 			}
+		}
+		if e := validateKeyRoutes(p); e != nil {
+			return nil, e
 		}
 		if names[strings.ToLower(p.Name)] {
 			return nil, errors.New("名称重复，未导入任何供应商")

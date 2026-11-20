@@ -1,5 +1,6 @@
 // Selector types reflect the actual HTML and generated page templates.
 interface SelectorElements {
+ "#manual-model-key": HTMLSelectElement;
  "#provider-api-key": HTMLInputElement;
  "#provider-key-toggle": HTMLButtonElement;
  "#provider-key-list": HTMLDivElement;

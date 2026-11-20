@@ -33,39 +33,41 @@ type BackendOptions struct {
 	SkipDetection, SkipGateway bool
 }
 type Backend struct {
-	Network   *Network
-	Updates   *AppUpdater
-	Store     *Store
-	Usage     *UsageDB
-	Gateway   *Gateway
-	Syncer    *ConfigSync
-	Clients   *ClientManager
-	Sessions  *SessionManager
-	Registry  *ScriptRegistry
-	Scripts   *ScriptRuntime
-	Logs      *ScriptLogs
-	Prompts   *Prompts
-	hooks     DesktopHooks
-	ctx       context.Context
-	cancel    context.CancelFunc
-	tasks     sync.WaitGroup
-	calls     sync.WaitGroup
-	mutations sync.Mutex
-	clientOps sync.Mutex
-	mu        sync.RWMutex
-	checks    map[string]M
-	lastError string
-	autoState M
-	migration M
-	started   time.Time
-	readyMS   int64
-	home      string
-	closing   bool
+	Network     *Network
+	Updates     *AppUpdater
+	Store       *Store
+	Usage       *UsageDB
+	Gateway     *Gateway
+	Syncer      *ConfigSync
+	Clients     *ClientManager
+	Sessions    *SessionManager
+	Registry    *ScriptRegistry
+	Scripts     *ScriptRuntime
+	Logs        *ScriptLogs
+	Prompts     *Prompts
+	hooks       DesktopHooks
+	ctx         context.Context
+	cancel      context.CancelFunc
+	tasks       sync.WaitGroup
+	calls       sync.WaitGroup
+	mutations   sync.Mutex
+	clientOps   sync.Mutex
+	mu          sync.RWMutex
+	checks      map[string]M
+	lastError   string
+	autoState   M
+	migration   M
+	started     time.Time
+	readyMS     int64
+	home        string
+	closing     bool
+	catalogSalt string
 }
 
 func OpenBackend(parent context.Context, options BackendOptions) (result *Backend, err error) {
 	ctx, cancel := context.WithCancel(parent)
 	b := &Backend{ctx: ctx, cancel: cancel, hooks: options.Hooks, started: time.Now(), checks: map[string]M{}, autoState: M{"running": false, "currentClient": "", "results": []M{}}, migration: M{"status": "none"}, home: options.Home}
+	b.catalogSalt = ID("")
 	defer func() {
 		if err != nil {
 			b.Close()
@@ -372,6 +374,9 @@ func (b *Backend) saveProvider(input M) (M, error) {
 	if len(ciphers) > 1 {
 		p.KeyCiphers = ciphers[1:]
 	}
+	if p.Models, e = bindCatalogModels(p.Models, keys, prior); e != nil {
+		return nil, e
+	}
 	if e := validateKeyRoutes(p); e != nil {
 		return nil, e
 	}
@@ -385,6 +390,7 @@ func (b *Backend) saveProvider(input M) (M, error) {
 			if other.ID == p.ID {
 				before := copyOf(*s)
 				s.Providers[i] = p
+				pruneProviderSelections(s, p)
 				markClientsDirty(s, clientsChangedByProvider(before, *s, p.ID))
 				return nil
 			}

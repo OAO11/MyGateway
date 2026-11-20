@@ -3,6 +3,7 @@ package gateway
 import (
 	"encoding/json"
 	"fmt"
+	"iter"
 	"slices"
 	"strings"
 	"unicode"
@@ -50,11 +51,53 @@ func keyRouteLabel(p Provider, k KeyRef) string {
 	return p.Name + "-" + k.Label
 }
 
+func (m Model) belongsTo(k KeyRef) bool { return m.KeyID == "" || m.KeyID == k.ID }
+
+// A route withdrawn from its channel must not linger in a client's saved
+// selection and silently become selected again if the upstream relists it.
+func pruneProviderSelections(s *State, p Provider) {
+	prefix := p.ID + "/"
+	for id, c := range s.Clients {
+		belongs := func(route string) bool { return strings.HasPrefix(route, prefix) }
+		if !belongs(c.DefaultModel) && !slices.ContainsFunc(c.ModelIDs, belongs) {
+			continue
+		}
+		valid := map[string]bool{}
+		for r := range availableRoutes(p, id) {
+			valid[r.ID] = true
+		}
+		removed := func(route string) bool { return belongs(route) && !valid[route] }
+		c.ModelIDs = slices.DeleteFunc(c.ModelIDs, removed)
+		if removed(c.DefaultModel) {
+			c.DefaultModel = ""
+		}
+		s.Clients[id] = c
+	}
+}
+
+func availableRoutes(p Provider, client string) iter.Seq[Route] {
+	return func(yield func(Route) bool) {
+		for ki, k := range routeKeys(p) {
+			for _, m := range p.Models {
+				if !m.belongsTo(k) || !m.Listed || (m.KeyID != "" && m.Missing && m.CatalogSeen && !m.Pinned) || !slices.Contains(p.Protocols, ClientProtocol(client, p, m)) {
+					continue
+				}
+				if !yield(Route{ID: keyRouteID(p, m, k), Label: m.DisplayName + " [" + keyRouteLabel(p, k) + "]", Provider: p, Model: m, KeyID: k.ID, KeyIndex: ki}) {
+					return
+				}
+			}
+		}
+	}
+}
+
 func validateKeyRoutes(p Provider) error {
 	keys := routeKeys(p)
-	seen := make(map[string]bool, len(keys)*len(p.Models))
+	seen := make(map[string]bool, len(p.Models))
 	for _, m := range p.Models {
 		for _, k := range keys {
+			if !m.belongsTo(k) {
+				continue
+			}
 			id := keyRouteID(p, m, k)
 			if seen[id] {
 				return fmt.Errorf("模型路由 ID 冲突：%s；请修改模型 ID", id)

@@ -4,7 +4,8 @@ export function keyLabel(p,m){return m.routeKey?.label?`${p.name}-${m.routeKey.l
 export function routeId(p,m) {return m.routeKey&&!m.routeKey.legacy?`${p.id}/${m.routeKey.id}/${m.id}`:`${p.id}/${m.id}`;}
 export function availableModelsFor(provider,client){
  if(provider.enabled===false)return[];
- return provider.models.filter(m=>m.listed!==false&&provider.protocols.includes(clientProtocol(client,provider,m))).flatMap(m=>keyRefs(provider).map(routeKey=>({...m,routeKey})));
+ const models=provider.models.filter(m=>m.listed!==false&&!(m.keyId&&m.missing&&m.catalogSeen&&!m.pinned)&&provider.protocols.includes(clientProtocol(client,provider,m)));
+ return keyRefs(provider).flatMap(routeKey=>models.filter(m=>!m.keyId||m.keyId===routeKey.id).map(m=>({...m,routeKey})));
 }
 export function routesFor(state,client,providerId = undefined) {
  if(!CLIENT_IDS.includes(client))throw Object.assign(new Error('未知客户端'),{status:400});

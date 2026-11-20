@@ -2,13 +2,13 @@ import type {StatuslineView} from './features/settings/statusline/model.ts';
 export type ClientId = 'codex' | 'claude' | 'opencode' | 'pi';
 export type Protocol = 'responses' | 'messages' | 'chat';
 export interface Model {
- id:string; listed:boolean; displayName:string; requestModel:string;
+ id:string; keyId?:string; listed:boolean; displayName:string; requestModel:string;
  reasoningLevels:string[]; reasoningDefault:string; inputModalities:string[];
  contextWindow:number; maxInput:number; maxOutput:number; context1m:boolean;
  opencodeProtocol:Protocol; clients:string[]; settingsManual?:boolean;
  metadataSource?:string; metadataVendor?:string; defaultProfile?:string;
  limitSources?:Record<string,string>; upstreamLimitFields?:Record<string,string>;
- capabilitySource?:string; missing?:boolean; officialModelId?:string;
+ capabilitySource?:string; missing?:boolean; pinned?:boolean; catalogSeen?:boolean; officialModelId?:string;
 }
 export interface Provider {id:string;name:string;baseUrl:string;kind:string;protocols:Protocol[];authMode:string;enabled:boolean;models:Model[];hasKey:boolean;keyCount:number;keyRefs?:{id:string;label:string;legacy?:boolean}[];lastDiscovery?:string;createdAt:string}
 export interface NetworkSettings {mode:'system'|'manual'|'direct';proxyUrl:string}
@@ -60,7 +60,7 @@ export interface SpecializedResults {
  getProviderKey:{key:string};snapshot:AppSnapshot;checkProviders:ProviderCheck[];sessions:SessionData;deleteSessions:SessionDeletionResult;sessionTranscript:SessionTranscript;browseFiles:FileListing;
  chooseFileDirectory:{cancelled:boolean;directory?:string};chooseFile:{cancelled:boolean;path?:string;directory?:string};usageQuery:UsageResult;
  scriptList:ScriptsResult;scriptGet:ScriptRecord;scriptLogs:ScriptLogResult;
- discover:{models:Model[];lastDiscovery:string;warning?:string};checkClientUpdates:Record<string,ClientStatus>;
+ discover:{models:Model[];catalogKeys:NonNullable<Provider['keyRefs']>;lastDiscovery:string;warning?:string};checkClientUpdates:Record<string,ClientStatus>;
 }
 export type MethodResult<K extends GatewayMethod> = K extends keyof SpecializedResults ? SpecializedResults[K] : OperationResult;
 export interface GatewayAPI {

@@ -2,7 +2,8 @@ import {query, queryAll} from '../../dom.ts';
 import {createHistorySelects} from '../../renderer/history-select.ts';
 import {effectiveLimits} from '../../core/model-limits.ts';
 import {autoCompactionHint} from './context-compaction-view.ts';
-import {availableModelsFor, routeId, routesFor, keyLabel} from '../../core/routing.ts';
+import {availableModelsFor, routeId, routesFor, keyLabel, keyRefs} from '../../core/routing.ts';
+import {catalogGroups} from '../../core/key-catalog.ts';
 
 export function createClientRoutingView({getState, esc, icon}) {
  const selects = createHistorySelects();
@@ -179,11 +180,13 @@ export function createClientRoutingView({getState, esc, icon}) {
     <span class="client-provider-arrow" aria-hidden="true">›</span>
    </div>`;
   }).join('');
-  const models = active?.models.map(model => {
+  const modelChoice = model => {
    const id = routeId(active.provider, model), chosen = active.chosen && ids.has(id);
    const hint = autoCompactionHint(model, client, rows.map(row => row.model)), name = `${model.displayName || model.id} [${keyLabel(active.provider, model)}]`, request = model.requestModel || model.id;
    return `<label class="client-model-choice ${chosen ? 'is-selected' : ''}"><input type="checkbox" aria-label="选择模型 ${esc(name)}" data-route-model="${esc(id)}" data-provider="${esc(active.provider.id)}" data-client="${client}" ${chosen ? 'checked' : ''}><span class="client-model-name">${esc(name)}${request !== name ? `<small title="实际请求模型">${esc(request)}</small>` : ''}</span><small class="client-model-limits" title="${esc(hint.title)}" data-client-compaction="${esc(id)}" data-client="${client}" data-threshold="${hint.budgetTokens}"><span class="client-context-badge">${model.context1m ? '1M' : Math.round(effectiveLimits(model).contextWindow / 1000) + 'K'} 上下文</span><span>自动压缩 ${hint.budgetTokens?.toLocaleString('en-US') || '待确认'}</span></small></label>`;
-  }).join('');
+  };
+  const keys=active?keyRefs(active.provider):[];
+  const models=keys.length>1?catalogGroups<ReturnType<typeof availableModelsFor>[number]>(keys,active.models,m=>m.routeKey.id).map(g=>`<h5 class="client-channel-heading">${esc(g.label)} <small>${g.rows.length}</small></h5>${g.rows.map(modelChoice).join('')}`).join(''):active?.models.map(modelChoice).join('');
   const recovering = state.backups.some(item => item.client === client && item.pending);
   const status = recovering ? '上次配置写入中断，等待同步或恢复' : pending ? '接入选择尚未保存' : state.syncStatus[client]?.dirty ? '供应商或模型有变化，请保存同步更新此客户端' : state.syncStatus[client] ? '已保存接入配置' : '尚未修改此客户端配置';
   return `<div class="client-routing-panel">

@@ -177,6 +177,8 @@ body[data-page='clients'] .client-model-choices { display: grid; align-content: 
 body[data-page='clients'] .client-provider-options::-webkit-scrollbar, body[data-page='clients'] .client-model-choices::-webkit-scrollbar { display: none; }
 body[data-page='clients'] .client-provider-options, body[data-page='clients'] .client-model-choices { touch-action: pan-y; -webkit-overflow-scrolling: touch; }
 body[data-page='clients'] .client-model-choices > .client-model-choice { display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0; padding: 11px 10px; border: 1px solid transparent; border-radius: 10px; cursor: pointer; }
+body[data-page='clients'] .client-channel-heading { margin: 4px 0 0; padding: 5px 10px; font-size: 12px; color: #47618f; border-bottom: 1px solid #e0e8fa; overflow-wrap: anywhere; }
+body[data-page='clients'] .client-channel-heading small { display:inline; font-weight:normal; }
 body[data-page='clients'] .client-model-choice:hover { background: #f6f9ff; }
 body[data-page='clients'] .client-model-choice.is-selected { border-color: #e6edff; background: #f4f7ff; }
 body[data-page='clients'] .client-model-choices .client-model-name { flex: 1 1 auto; min-width: 0; color: #47618f; font-size: 13px; font-weight: 500; line-height: 1.6; overflow-wrap: anywhere; }

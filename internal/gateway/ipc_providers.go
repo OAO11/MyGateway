@@ -115,66 +115,7 @@ func (b *Backend) invokeProviders(ctx context.Context, method string, payload an
 		if e := ctx.Err(); e != nil {
 			return nil, e
 		}
-		items := []any{}
-		failures := []string{}
-		for i, key := range keys {
-			if errs[i] != nil {
-				failures = append(failures, key.label+"："+errs[i].Error())
-				continue
-			}
-			items = append(items, catalogs[i]...)
-		}
-		if len(failures) == len(keys) {
-			if len(keys) == 1 {
-				return nil, errs[0]
-			}
-			return nil, errors.New("所有 API Key 获取模型列表失败：" + strings.Join(failures, "；"))
-		}
-		models, e := MergeDiscovered(p.Models, items)
-		if e != nil {
-			return nil, e
-		}
-		result := M{"lastDiscovery": Now()}
-		// Old releases did not distinguish manual entries. Preserve selected entries of unknown origin.
-		keysForRoute := routeKeys(p)
-		seenModels := map[string]bool{}
-		for _, m := range models {
-			seenModels[m.ID] = true
-		}
-		for _, m := range p.Models {
-			if seenModels[m.ID] {
-				continue
-			}
-			protect := m.Pinned || m.Listed && !m.CatalogSeen
-			for _, k := range keysForRoute {
-				rid := keyRouteID(p, m, k)
-				for _, c := range state.Clients {
-					if c.DefaultModel == rid {
-						protect = true
-					}
-				}
-			}
-			if protect {
-				m.Missing = true
-				models = append(models, m)
-			}
-		}
-		if len(failures) > 0 {
-			// A failed key may be the only one serving some local models, so absence from
-			// the surviving catalogues proves nothing: keep them as they were.
-			seen := map[string]bool{}
-			for _, m := range models {
-				seen[m.ID] = true
-			}
-			for _, m := range p.Models {
-				if !seen[m.ID] {
-					models = append(models, m)
-				}
-			}
-			result["warning"] = "部分 API Key 获取模型列表失败，本地已有模型已保留：" + strings.Join(failures, "；")
-		}
-		result["models"] = models
-		return result, nil
+		return mergeKeyCatalogs(p, keys, catalogs, errs, state.Clients)
 	case "checkProviders":
 		return b.checkProviders(ctx, stringsOf(payload))
 	case "importProviders":
@@ -190,6 +131,9 @@ func (b *Backend) invokeProviders(ctx context.Context, method string, payload an
 		items := arrayOf(b.Store.Public()["providers"])
 		for _, raw := range items {
 			p := object(raw)
+			if err := templateCatalogScopes(p); err != nil {
+				return nil, err
+			}
 			delete(p, "id")
 			delete(p, "hasKey")
 			delete(p, "keyCount")
@@ -206,6 +150,7 @@ func (b *Backend) invokeProviders(ctx context.Context, method string, payload an
 
 type providerKey struct {
 	cipher, plain, label, id string
+	catalogID                string
 	legacy                   bool
 }
 
@@ -272,10 +217,12 @@ func (b *Backend) providerKeySet(input M, prior *Provider) ([]providerKey, error
 				label = strings.TrimSpace(labels[i])
 			}
 			key := providerKey{plain: plain, label: label, id: ID("k_"), legacy: prior == nil && len(keys) == 0}
+			key.catalogID = b.draftCatalogID(plain)
 			if replace && prior != nil && len(keys) == 0 {
 				refs := providerKeyRefs(*prior)
 				if len(refs) > 0 {
 					key.id, key.legacy, key.label = refs[0].ID, refs[0].Legacy, refs[0].Label
+					key.catalogID = key.id
 				}
 			}
 			keys = append(keys, key)
