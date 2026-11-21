@@ -10,6 +10,8 @@ import {visibleClientIds} from '../../core/client-registry.ts';
 import {renderPagination} from '../../renderer/pagination.ts';
 const number=v=>v==null?'—':Number(v).toLocaleString('en-US');
 const duration=v=>v==null?'—':v<1000?Math.round(v)+' ms':(v/1000).toFixed(2)+' s';
+const seconds=(ms?:number|null)=>ms==null?'—':(ms/1000).toFixed(2)+'s';
+const outputRate=(tps?:number|null)=>tps==null?'—':tps.toFixed(1)+' tok/s';
 const compact=v=>v==null?'—':v>=1e6?(v/1e6).toFixed(2)+'M':v>=1e3?(v/1e3).toFixed(1)+'K':number(v);
 function modelEffort(row:UsageRow){
  const rank=(value?:string|null)=>typeof value==='string'?REASONING_LEVELS.indexOf(value.trim().toLowerCase()):-1;
@@ -73,7 +75,11 @@ export function createGlobalLogsView({api,esc,icon,toast,getState=()=>({})}){
    <td class="log-model-cell"><span class="log-model-badge" title="${esc(model.title)}">${esc(model.name)}</span>${model.routed?`<small class="log-model-route" title="${esc(model.title)}">上游路由：${esc(model.routed)}</small>`:''}</td>
    <td class="log-effort-cell"><span class="log-effort${effort.drop?' effort-drop':''}" title="${esc(effort.title)}">${esc(effort.text)}</span></td>
    <td><span class="log-stream-kind ${row.streaming?'is-stream':''}">${row.streaming?'流式':'非流式'}</span><small>${esc({responses:'Responses',messages:'Messages','chat/completions':'Chat',chat:'Chat'}[row.endpoint]||row.endpoint||'—')}</small></td>
-   <td class="log-tokens"><div title="输入 ${number(row.inputTokens)} / 输出 ${number(row.outputTokens)} / 缓存读取 ${number(row.cacheReadTokens)} / 缓存写入 ${number(row.cacheWriteTokens)} / 推理 ${number(row.reasoningTokens)}"><strong>${number(row.totalTokens)}</strong></div><small class="log-latency" title="首字耗时 / 请求总耗时（本地观测）"><span>首字 ${duration(row.firstTokenMs)}</span> · <span>总计 ${duration(row.durationMs)}</span></small></td>
+   <td class="log-tokens"><dl class="log-metrics" title="总 Tokens ${number(row.totalTokens)} / 输入 ${number(row.inputTokens)} / 输出 ${number(row.outputTokens)} / 缓存读取 ${number(row.cacheReadTokens)} / 缓存写入 ${number(row.cacheWriteTokens)} / 推理 ${number(row.reasoningTokens)}">
+    <dt>首字</dt><dd>${seconds(row.firstTokenMs)}</dd>
+    <dt>总耗时</dt><dd>${seconds(row.durationMs)}</dd>
+    <dt>输出TPS</dt><dd>${outputRate(row.tokensPerSecond)}</dd>
+   </dl></td>
    <td class="global-result"><button type="button" class="log-detail-summary log-status-detail" data-global-action="detail" data-log-id="${esc(row.id)}" title="${esc(resultText(row))}" aria-label="查看请求详情：${esc(label)}">${renderRequestStatus(row,esc,row.upstreamStatus||row.status)}</button></td>
    <td class="log-row-actions"><button type="button" class="icon-button log-detail-button" data-global-action="detail" data-log-id="${esc(row.id)}" title="请求详情" aria-label="查看请求详情">${icon('info')}</button><button type="button" class="icon-button log-delete-button" data-global-action="delete-one" data-log-id="${esc(row.id)}" title="删除此条日志" aria-label="删除此条日志" ${deleting?'disabled':''}>${icon('trash')}</button></td>
   </tr>`;

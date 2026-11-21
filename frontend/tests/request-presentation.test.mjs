@@ -30,6 +30,22 @@ test('upstream HTTP status stays visible in global logs while usage reports the 
  assert.match(usage.render(),/class="http-status error"[^>]*>502<\/span>/);
 });
 
+test('global log metrics show first token, total time and reported output TPS in order',async()=>{
+ const samples=[
+  [{streaming:1,firstTokenMs:1300,durationMs:34470,tokensPerSecond:42.6},'首字 1.30s 总耗时 34.47s 输出TPS 42.6 tok/s'],
+  [{streaming:1,firstTokenMs:0,durationMs:248,tokensPerSecond:8},'首字 0.00s 总耗时 0.25s 输出TPS 8.0 tok/s'],
+  [{streaming:0,firstTokenMs:null,durationMs:500,tokensPerSecond:null},'首字 — 总耗时 0.50s 输出TPS —'],
+  [{},'首字 — 总耗时 — 输出TPS —'],
+ ];
+ for(const [metrics,expected] of samples){
+  const view=createGlobalLogsView({api:async()=>response({totalTokens:2000,inputTokens:600,outputTokens:1400,...metrics}),esc,icon:()=>'',toast:()=>{}});
+  await view.refresh();
+  const cell=view.render().match(/<td class="log-tokens">([\s\S]*?)<\/td>/)[1];
+  assert.equal(cell.replace(/<[^>]+>/g,' ').trim().replace(/\s+/g,' '),expected);
+  assert.match(cell,/title="[^"]*输入 600 \/ 输出 1,400/);
+ }
+});
+
 test('timestamps use a consistent local format and invalid history has a neutral fallback',()=>{
  assert.equal(requestTime(startedAt).fullLabel,'2026-11-17 09:08:07');
  assert.match(renderRequestTime(startedAt,esc),/>2026-11-17 09:08:07<\/time>/);
